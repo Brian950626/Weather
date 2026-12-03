@@ -46,7 +46,8 @@
 
 **更新怎麼觸發**:GitHub 的排程常常延後,有時整班跳過(上線後的前三班只跑了一班,而且晚了一個半小時)。
 所以 `.github/workflows/pages.yml` 每小時檢查一次,上一次發布還不到 3 小時就直接結束,
-超過才重算;漏掉一班,下一個小時就補上。
+超過才重算;漏掉一班,下一個小時就補上。不過 GitHub 實際上一天只觸發兩三次,2026/12/2 整天只跑了
+一次,資料放了 23 小時,所以另外由外部排程服務每小時呼叫一次當備援(設定方式見下方「備援排程」)。
 
 **天氣景象橫幅**:每個地點最上方有一塊依當天天氣變化的動態畫面——晴天有太陽、雲量多就多幾朵
 雲、下雨有雨絲,風越大雲飄得越快、雨越斜。動畫使用開源的 [Anime.js](https://github.com/juliangarnier/anime)
@@ -127,6 +128,24 @@ Open-Meteo 的分析資料,不是測站觀測。剛啟用時紀錄還不夠,校�
 網頁由 `.github/workflows/pages.yml` 在 GitHub Actions 上產生並發布到 GitHub Pages。
 要換地點,修改該檔案裡的 `PLACES`。首次啟用需要在 repository 的
 Settings → Pages 把 Source 設為 **GitHub Actions**,且這個流程要在 `main` 分支上才會執行。
+
+**備援排程**(用免費的 [cron-job.org](https://cron-job.org),每小時呼叫一次 GitHub 觸發更新):
+
+1. 建立只能觸發這個 repository 的 Actions 的權杖:GitHub → Settings → Developer settings →
+   Personal access tokens → **Fine-grained tokens** → Generate new token。Repository access 選
+   **Only select repositories** → `Weather`;Permissions → Repository permissions → **Actions** 設為
+   **Read and write**,其他維持 No access。到期日選最長,並記下到期日(到期前要換新權杖)。
+2. 在 cron-job.org 註冊後 Create cronjob:
+   - URL:`https://api.github.com/repos/Brian950626/Weather/actions/workflows/pages.yml/dispatches`
+   - Execution schedule:每小時,分鐘選 53(跟 GitHub 自己的 :23 錯開)
+   - Advanced → Request method:**POST**
+   - Headers:`Authorization: Bearer <權杖>`、`Accept: application/vnd.github+json`、
+     `X-GitHub-Api-Version: 2022-11-28`
+   - Request body:`{"ref":"main","inputs":{"auto":"true"}}`
+3. 按 Test run,回應 **204** 就成功,Actions 頁面會出現一筆 workflow_dispatch 的執行。
+
+帶 `auto` 的呼叫跟 GitHub 排程一樣:上一次發布還不到 3 小時就直接結束,所以每小時呼叫也只會
+大約每 3 小時重算一次。權杖只能觸發 Actions,不能改程式碼;外洩時到 GitHub 刪掉即可。
 
 在本機產生同樣的網頁:
 
