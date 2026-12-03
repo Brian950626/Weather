@@ -257,7 +257,36 @@ padding:2px 10px;border-radius:999px;pointer-events:none;opacity:0;transition:op
 .hero .disc{fill:var(--sun)}.hero .glow{fill:var(--sun);opacity:.28}.hero .rays line{stroke:var(--sun);stroke-width:5;stroke-linecap:round}
 .hero .cl{fill:var(--hcloud);opacity:.92}.hero .cl.dk{fill:var(--hdark)}
 .hero .drop{stroke:var(--rain);stroke-width:2.6;stroke-linecap:round;opacity:.85}
-.hero .hill{fill:var(--hill2)}.hero .hill.far{fill:var(--hill1)}
+.hero .hill,#land .hill{fill:var(--hill2)}.hero .hill.far,#land .hill.far{fill:var(--hill1)}
+.ls-far{fill:color-mix(in srgb,var(--hill1) 50%,var(--sky2))}.ls-mid{fill:var(--hill1)}.ls-near{fill:var(--hill2)}
+.ls-bld{fill:color-mix(in srgb,var(--hill2) 55%,#2f3d47)}.ls-sea{fill:color-mix(in srgb,var(--sky1) 55%,var(--hill1))}
+.ls-sh{fill:#0b1a14;opacity:.12}.ls-w{fill:#f6f8f6}.ls-win{fill:#33424b;stroke:#33424b;stroke-width:1}.ls-tun{fill:#1f2a30}.ls-road{fill:none;stroke:color-mix(in srgb,var(--sky2) 35%,#fff);stroke-width:2.2;stroke-linecap:round}.ls-road.sh{stroke:#0b1a14;opacity:.22}
+.ls-stripe{fill:#c8743f}.ls-red{fill:#d9463b}.ls-rail{stroke:#3d4a45;stroke-width:1;opacity:.55}
+.ls-hi{fill:none;stroke:color-mix(in srgb,var(--sky2) 55%,#fff);stroke-width:1.3;stroke-linecap:round;opacity:.75}
+.ls-palm{fill:none;stroke:var(--hill2);stroke-width:1.6;stroke-linecap:round}
+.ls-foam{fill:none;stroke:#fff;stroke-width:1.8;stroke-linecap:round;opacity:.8}
+@media (prefers-color-scheme:dark){.ls-w{fill:#c3cdc9}.ls-sh{opacity:.3}.ls-win{fill:#0f171c;stroke:#0f171c}.ls-foam{opacity:.55}}
+#land{position:fixed;left:0;right:0;bottom:0;height:clamp(120px,20.8vw,42vh);z-index:-2;pointer-events:none;
+opacity:calc(var(--k,1)*.6);transform:translateY(calc((1 - var(--k,1))*60%))}
+#land svg{display:block;width:100%;height:100%;min-width:0}
+@media (max-width:760px){#land{bottom:calc(50px + env(safe-area-inset-bottom))}}
+@media (prefers-reduced-motion:no-preference){
+.hero .ls-blink,#land.go .ls-blink{animation:ls-blink 2.4s steps(1) infinite}
+.hero .ls-right,#land.go .ls-right{animation:ls-right 90s linear infinite -38s}
+.hero .ls-left,#land.go .ls-left{animation:ls-left 120s linear infinite -50s}
+.hero .ls-train,#land.go .ls-train{animation:ls-train 34s linear infinite -8s}
+.hero .ls-ship,#land.go .ls-ship{animation:ls-ship 150s linear infinite -60s}
+.hero .ls-bob,#land.go .ls-bob{transform-box:fill-box;transform-origin:center;animation:ls-bob 3.2s ease-in-out infinite alternate}
+.ls-bob.b{animation-duration:4.1s!important;animation-delay:-1.5s!important}
+.hero .ls-swell,.hero .ls-foam,#land.go .ls-swell,#land.go .ls-foam{animation:ls-swell 3.6s ease-in-out infinite alternate}
+@keyframes ls-blink{0%{opacity:1}50%{opacity:.15}}
+@keyframes ls-right{from{transform:translateX(-640px)}to{transform:translateX(700px)}}
+@keyframes ls-left{from{transform:translateX(560px)}to{transform:translateX(-780px)}}
+@keyframes ls-train{0%{transform:translateX(-710px)}60%,100%{transform:translateX(750px)}}
+@keyframes ls-ship{from{transform:translateX(310px)}to{transform:translateX(-240px)}}
+@keyframes ls-bob{from{transform:rotate(-3deg) translateY(-.6px)}to{transform:rotate(3deg) translateY(.6px)}}
+@keyframes ls-swell{from{opacity:.25;transform:translateX(-4px)}to{opacity:.85;transform:translateX(4px)}}
+}
 .hero .cap{position:absolute;left:20px;bottom:16px;display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 14px;color:var(--cap);
 text-shadow:0 1px 6px color-mix(in srgb,var(--sky2) 70%,transparent)}
 .hero .cap .when{font-size:14px;font-weight:600;flex-basis:100%}
@@ -522,7 +551,8 @@ function showPresets(pre){const sel=new Set(pre);
  if(l){if(key in OV.ledes){const t=OV.ledes[key];l.textContent=t;l.hidden=!t}else if(pre.length!==OV.names.length)l.hidden=true}
  const h=ov.querySelector('.hero'),d=OV.heroes[pre[0]];
  if(h&&d){h.dataset.days=JSON.stringify(d.rows);h.dataset.name=pre[0];
-  if(d.low)h.dataset.low='1';else delete h.dataset.low;if(d.south)h.dataset.south='1';else delete h.dataset.south}}
+  if(d.low)h.dataset.low='1';else delete h.dataset.low;if(d.south)h.dataset.south='1';else delete h.dataset.south;
+  if(d.region)h.dataset.region=d.region;else delete h.dataset.region}}
 function refreshOv(){markDays();if(window.heroPaint)heroPaint();if(window.fxRun)fxRun()}
 // 加入的地點若還沒在「地點預報」裡算過,順便填上,點過去就不必再等
 function fillTab(p,v){secs().forEach(s=>{if(s.dataset.pending&&s.dataset.name===p.name&&s.dataset.lat==p.lat){
@@ -1068,7 +1098,7 @@ def _hero_rows(days: list[dict]) -> list[dict]:
     ]
 
 
-def _hero(days: list[dict], name: str = "", slim: bool = False, low: bool = False, south: bool = False) -> str:
+def _hero(days: list[dict], name: str = "", slim: bool = False, low: bool = False, south: bool = False, region: str | None = None) -> str:
     """天氣景象橫幅:太陽、雲、雨的動畫畫面。days 是 report.to_json 裡的逐日資料。
 
     這裡只放每天的資料,畫面由瀏覽器端的 HERO_JS 依「讀者的今天」畫出來;動畫用開源的
@@ -1077,6 +1107,7 @@ def _hero(days: list[dict], name: str = "", slim: bool = False, low: bool = Fals
     data = esc(json.dumps(_hero_rows(days), ensure_ascii=False, separators=(",", ":")))
     label = f' data-name="{esc(name)}"' if name else ""
     flags = (" data-slim" if slim else "") + (' data-low="1"' if low else "") + (' data-south="1"' if south else "")
+    flags += f' data-region="{esc(region)}"' if region else ""  # 畫哪一區的台灣風景(國外不畫)
     return f'<div class="hero" data-days="{data}"{label}{flags}></div>'
 
 
@@ -1228,7 +1259,8 @@ def build_place(
     total = sum(ens.member_count(s) for s in ens.systems)
     week = plain.week_summary(forecast, upper_days)
     block = (
-        _hero([asdict(f) for f in forecast], low=any(r["kind"] == "low" for r in asdict(brief)["roles"]), south=lat < 0)
+        _hero([asdict(f) for f in forecast], low=any(r["kind"] == "low" for r in asdict(brief)["roles"]), south=lat < 0,
+              region=briefing.region(lat, lon))
         + _week_box(asdict(week) if week else None, '<p class="sub">每天的原因和準備建議在下方「白話總結」分頁;想看專業的分析依據,請看其他分頁。</p>')
         + _ribbon(forecast, brief, period_list)
         + _numbers_help()
@@ -1360,6 +1392,18 @@ ABOUT_HTML = (
 
 ANIME_URL = "https://cdnjs.cloudflare.com/ajax/libs/animejs/3.2.2/anime.min.js"
 
+# 台灣風景(剪紙層疊,做法參考 svg-scene-maker 的「剪紙層疊」畫風):橫幅與頁面底部共用,依地點在台灣的哪一區來畫。
+# 座標和橫幅相同(1200×240),地面約在 y=200;顏色取橫幅的 --hill1、--hill2、--sky1、--sky2,所以跟著天氣變色。
+# 每一層紙先畫往右上錯開的影子(ls-sh)再畫紙本身,看起來像一層層疊起來的剪紙。
+# - 北部:從象山看台北 101(往上收窄的基座、八節上寬下窄的塔身、頂部與尖塔、尖塔頂的航空警示燈),
+#   底下是購物中心與台北盆地的樓房,遠處是觀音山,前景是象山步道邊的樹。
+# - 中部:日月潭。湖中央長著樹的拉魯島,山頭上是九層、每層出簷的慈恩塔,湖上兩艘遊艇船頭朝前進方向、拖著水痕。
+# - 南部:枋寮一帶。北大武山與大武山系下,沿著海岸走的南迴線電車(六節,車頭在右,由左往右開)、
+#   屏東沿海常見的檳榔樹,以及在浪上輕輕搖的漁船。
+# - 東部:清水斷崖。三層山壁由遠而近直直落進太平洋,每層山腳都有白浪,崖壁上是蘇花公路與隧道口,遠方有貨輪。
+# - 國外與離島:原本的山丘。
+# 頁面底部的那一份(#land)在往下捲到「地面」時從下方升起;背景動畫關掉時不顯示;
+# 省流量或記憶體小的裝置、關閉動態效果的讀者,只顯示靜止的畫面。
 # 天氣景象橫幅。依當天的天氣用語決定畫什麼:有沒有太陽、雲多不多、雨下多大;風越大,雲飄得越快、雨越斜。
 HERO_JS = """
 (function(){
@@ -1368,6 +1412,79 @@ const SCENE={'晴':[1,0,0],'晴時多雲':[1,1,0],'多雲':[0,2,0],'陰':[0,3,0]
 const CLOUD='M13 34a8 8 0 0 1-.6-16A11 11 0 0 1 33.5 15 9.5 9.5 0 0 1 35 34z';
 const calm=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
 let live=[];
+function prng(s){return()=>(s=s*16807%2147483647)/2147483647}
+function ridgeY(base,peaks,j){return x=>{let y=base;for(const [c,h,w] of peaks)y-=h*Math.exp(-(((x-c)/w)**2));
+ return y+Math.sin(x*.05+j)*2+Math.sin(x*.13+j*2)*1.2}}
+function ridge(f){let p='M0 240';for(let x=0;x<=1200;x+=20)p+='L'+x+' '+f(x).toFixed(1);return p+'L1200 240Z'}
+function cut(cls,d){return '<path class="ls-sh" d="'+d+'" transform="translate(3 -4)"/><path class="'+cls+'" d="'+d+'"/>'}
+function tufts(f,xs){let g='';xs.forEach((x,i)=>{const y=f(x),s=5+(i*7)%5;
+ g+='<circle class="ls-near" cx="'+x+'" cy="'+(y-s*.5).toFixed(1)+'" r="'+s+'"/><circle class="ls-near" cx="'+(x+s)+'" cy="'+(y-s*.2).toFixed(1)+'" r="'+(s*.7).toFixed(1)+'"/>'});return g}
+function north(){
+ let g=cut('ls-far',ridge(ridgeY(180,[[150,36,120],[320,24,90],[1040,16,150]],1)));
+ const r=prng(11);let city='M0 240',x=0;
+ while(x<1200){const w=12+r()*24,h=6+r()*(Math.abs(x-640)<240?26:16),t=(206-h).toFixed(1);city+='L'+x.toFixed(1)+' '+t+'L'+(x+w).toFixed(1)+' '+t;x+=w}
+ g+=cut('ls-mid',city+'L1200 240Z');
+ const c=640;let t='M'+(c-44)+' 206V197H'+(c+40)+'V206ZM'+(c-13)+' 206L'+(c+13)+' 206L'+(c+10)+' 168L'+(c-10)+' 168Z';
+ for(let i=0;i<8;i++){const b=168-i*11.5,u=b-11.5;t+='M'+(c-9)+' '+b+'L'+(c+9)+' '+b+'L'+(c+12)+' '+u+'L'+(c-12)+' '+u+'Z'}
+ t+='M'+(c-7)+' 76L'+(c+7)+' 76L'+(c+6)+' 66L'+(c-6)+' 66ZM'+(c-4.5)+' 66L'+(c+4.5)+' 66L'+(c+3)+' 61L'+(c-3)+' 61ZM'+(c-1.2)+' 61L'+(c+1.2)+' 61L'+(c+.4)+' 40L'+(c-.4)+' 40Z';
+ g+=cut('ls-bld',t)+'<circle class="ls-red ls-blink" cx="'+c+'" cy="40" r="2.6"/>';
+ const near=ridgeY(262,[[0,92,210],[1200,58,170]],4);
+ return g+cut('ls-near',ridge(near))+tufts(near,[20,70,120,170,215,1080,1130,1175])}
+function central(){
+ let g=cut('ls-far',ridge(ridgeY(176,[[110,34,140],[430,42,160],[760,24,120],[1060,40,150]],2)));
+ const mid=ridgeY(194,[[250,24,130],[850,52,105],[1160,22,120]],3);g+=cut('ls-mid',ridge(mid));
+ const c=850,b=mid(c)+1,k=1.7;let p='';
+ for(let i=0;i<9;i++){const y=(b-i*3.3*k).toFixed(1),w=(5.6-i*.32)*k;
+  p+='M'+(c-w).toFixed(1)+' '+y+'h'+(2*w).toFixed(1)+'v'+(-2.4*k).toFixed(1)+'h'+(-2*w).toFixed(1)+'z';
+  p+='M'+(c-w-2.2*k).toFixed(1)+' '+(y-2.4*k).toFixed(1)+'h'+(2*w+4.4*k).toFixed(1)+'l'+(-1.6*k).toFixed(1)+' '+(-.9*k).toFixed(1)+'h'+(-2*w-1.2*k).toFixed(1)+'z'}
+ g+='<path class="ls-bld" d="'+p+'M'+(c-.8)+' '+(b-29.7*k).toFixed(1)+'h1.6v-8h-1.6z"/>';
+ g+='<rect class="ls-sea" y="198" width="1200" height="42"/>';
+ for(let i=0;i<9;i++){const x=(i*173+60)%1150,y=206+(i*7)%30;g+='<path class="ls-hi" d="M'+x+' '+y+'h'+(26+(i*13)%30)+'"/>'}
+ g+='<ellipse class="ls-near" cx="520" cy="201" rx="18" ry="3.5"/><circle class="ls-near" cx="514" cy="197" r="5"/><circle class="ls-near" cx="523" cy="196" r="6"/><circle class="ls-near" cx="531" cy="198.5" r="4"/>';
+ const boat='<path class="ls-w" d="M-14 0H16L10 5H-12Z"/><rect class="ls-w" x="-9" y="-5" width="14" height="5" rx="1"/><path class="ls-win" d="M-7-3.6h10v1.6h-10z"/><path class="ls-hi" d="M-16 3h-18M-16 5h-10"/>';
+ g+='<g class="ls-go ls-right"><g transform="translate(560 211) scale(1.4)">'+boat+'</g></g><g class="ls-go ls-left"><g transform="translate(700 222) scale(-1.4 1.4)">'+boat+'</g></g>';
+ const near=ridgeY(266,[[0,70,170],[1200,64,160]],6);
+ return g+cut('ls-near',ridge(near))+tufts(near,[15,60,105,150,1090,1135,1180])}
+function south(){
+ let g=cut('ls-far',ridge(ridgeY(180,[[860,94,190],[620,44,150],[1090,58,140],[360,16,130]],4)));
+ g+=cut('ls-mid',ridge(ridgeY(200,[[690,24,150],[980,30,140],[300,10,150]],5)));
+ g+=cut('ls-near','M0 240V207.5H1200V240Z')+'<path class="ls-rail" d="M0 207.8H1200"/>';
+ [70,96,330,352,930,955,1110].forEach((x,i)=>{const h=24+(i*5)%9,t=207-h;
+  g+='<path class="ls-palm" d="M'+x+' 207.5Q'+(x+1.5)+' '+(t+h/2)+' '+(x+1)+' '+t+'M'+(x+1)+' '+t+'q-7 1-10 6M'+(x+1)+' '+t+'q7 1 10 6M'+(x+1)+' '+t+'q-4-3-9-2M'+(x+1)+' '+t+'q4-3 9-2"/>'});
+ let tr='';for(let i=0;i<6;i++){const x=-i*38-36;
+  tr+='<rect class="ls-w" x="'+x+'" y="-8" width="36" height="7.5" rx="'+(i?1.5:3.5)+'"/><rect class="ls-win" x="'+(x+3)+'" y="-6.4" width="30" height="2.2"/><rect class="ls-stripe" x="'+x+'" y="-3.2" width="36" height="1.2"/>'}
+ g+='<g class="ls-go ls-train"><g transform="translate(700 206.8)">'+tr+'</g></g>';
+ g+='<rect class="ls-sea" y="214" width="1200" height="26"/>';
+ for(let i=0;i<8;i++){const x=(i*151+30)%1150,y=220+(i*5)%16;g+='<path class="ls-hi ls-swell" d="M'+x+' '+y+'q8-3 16 0t16 0"/>'}
+ [[240,219],[760,221]].forEach(([x,y],i)=>{g+='<g transform="translate('+x+' '+y+')"><g class="ls-bob'+(i?' b':'')+'"><path class="ls-w" d="M-15 0H15L10 5H-12Z"/><rect class="ls-w" x="-3" y="-6" width="9" height="6"/><path class="ls-palm" d="M-8 0V-13"/></g></g>'});
+ return g}
+function east(){
+ let g='<rect class="ls-sea" y="176" width="1200" height="64"/>';
+ g+='<g class="ls-go ls-ship"><path class="ls-far" d="M900 176h46l-4 3H904zM908 176v-4h10v4zM922 176v-6h6v6z"/></g>';
+ g+=cut('ls-far','M0 178V96Q180 84 380 112T600 150L640 178Z');
+ g+=cut('ls-mid','M0 194V60Q150 54 300 88T430 140L470 194Z');
+ g+='<path class="ls-road sh" d="M250 159.8L446 163"/><path class="ls-road" d="M250 158L446 161.2"/><path class="ls-tun" d="M300 159.2v-4a5 5 0 0 1 10 0v4zM392 160.7v-4a5 5 0 0 1 10 0v4z"/>';
+ g+=cut('ls-near','M0 240V18Q90 14 170 60T262 170L300 240Z');
+ g+='<path class="ls-foam" d="M598 179q10-2 20 0t22 0M436 195q12-2 24 0t16 0M262 236q12-3 22 0t20 0"/>';
+ for(let i=0;i<7;i++){const x=660+(i*97)%520,y=186+(i*9)%46;g+='<path class="ls-hi ls-swell" d="M'+x+' '+y+'q9-3 18 0t18 0"/>'}
+ return g}
+function scape(region){
+ if(region==='北部')return north();if(region==='中部')return central();if(region==='南部')return south();if(region==='東部')return east();
+ return '<path class="hill far" d="M0 240V186c120-34 210-8 330-30s200-52 320-28 190 44 300 20 160-40 250-22v94z"/>'+
+  '<path class="hill" d="M0 240V208c150-26 260 6 400-12s240-30 380-10 250 26 420 4v50z"/>'}
+const land=document.createElement('div');land.id='land';land.setAttribute('aria-hidden','true');document.body.prepend(land);
+const thin=(navigator.connection&&navigator.connection.saveData)||(navigator.deviceMemory&&navigator.deviceMemory<2);
+let landKey=null,rising=false;
+function rise(){rising=false;const room=(document.documentElement.scrollHeight||0)-innerHeight;
+ const k=calm||room<200?1:Math.max(0,Math.min(1,((scrollY||0)/room-.5)/.45));
+ land.style.setProperty('--k',k.toFixed(3));land.classList.toggle('go',k>.15&&!calm&&!thin)}
+addEventListener('scroll',()=>{if(!rising){rising=true;requestAnimationFrame(rise)}},{passive:true});addEventListener('resize',rise);
+window.landPaint=function(box){box=box||document.querySelector('.page.on article.place.on .hero')||document.querySelector('.page.on[data-page=overview] .hero');
+ let off=false;try{off=localStorage.getItem('bgfx')==='off'}catch(e){}
+ land.hidden=off;if(!box||off)return;
+ const cs=getComputedStyle(box);['--sky1','--sky2','--hill1','--hill2'].forEach(v=>land.style.setProperty(v,cs.getPropertyValue(v)));
+ const reg=box.dataset.region||'';if(reg!==landKey){landKey=reg;land.innerHTML='<svg viewBox="0 0 1200 240" preserveAspectRatio="xMidYMax slice">'+scape(reg)+'</svg>'}
+ rise()};
 function iso(d){return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
 function draw(box){let days;try{days=JSON.parse(box.dataset.days)}catch(e){return}
  if(!days.length)return;const today=iso(new Date());
@@ -1387,8 +1504,7 @@ function draw(box){let days;try{days=JSON.parse(box.dataset.days)}catch(e){retur
   for(let i=0;i<drops;i++){const x=(i*163+40)%1260-30,y=((i*71)%200)-20,len=16+rain*4;
    g+='<line class="drop" x1="'+x+'" y1="'+y+'" x2="'+(x-slant*len/60).toFixed(1)+'" y2="'+(y+len)+'"/>'}
   g+='</g>'}
- g+='<path class="hill far" d="M0 240V186c120-34 210-8 330-30s200-52 320-28 190 44 300 20 160-40 250-22v94z"/>';
- g+='<path class="hill" d="M0 240V208c150-26 260 6 400-12s240-30 380-10 250 26 420 4v50z"/></svg>';
+ g+=scape(box.dataset.region)+'</svg>';
  const word=d.day===today?'今天':d.day>today?'接下來':'最近一筆';
  const who=box.dataset.name?box.dataset.name+' · ':'';
  const snowy=d.hi<=2&&d.pop>=20;
@@ -1410,7 +1526,7 @@ window.heroPause=function(){live.forEach(a=>a.pause());live=[]};
 window.heroPaint=function(){live.forEach(a=>a.pause());live=[];
  document.querySelectorAll('.hero').forEach(draw);
  const on=document.querySelector('.page.on article.place.on .hero')||document.querySelector('.page.on[data-page=overview] .hero');if(on)move(on);
- if(window.hero3d)hero3d()};
+ landPaint(on);if(window.hero3d)hero3d()};
 window.addEventListener('hashchange',()=>setTimeout(heroPaint,0));
 heroPaint();
 })();
@@ -1448,7 +1564,7 @@ window.hero3d=function(){
  const on=source();if(bg&&on){on.classList.add('see');if(window.heroPause)heroPause()}
 };
 if(!calm&&!weak&&hasGL()){
- if(toggle){toggle.hidden=false;label();toggle.addEventListener('click',()=>{try{localStorage.setItem('bgfx',wanted()?'off':'on')}catch(e){}label();hero3d()})}
+ if(toggle){toggle.hidden=false;label();toggle.addEventListener('click',()=>{try{localStorage.setItem('bgfx',wanted()?'off':'on')}catch(e){}label();hero3d();if(window.landPaint)landPaint()})}
  const go=()=>import(THREE_URL).then(m=>{T=m;hero3d()}).catch(()=>{if(toggle)toggle.hidden=true});
  document.readyState==='complete'?idle(go):addEventListener('load',()=>idle(go));
 }
@@ -1758,6 +1874,14 @@ def _why(names: list[str], payloads: dict[str, dict], index: dict[str, int]) -> 
     return '<div class="why">' + "".join(rows) + "</div>"
 
 
+def _region_of(payload: dict) -> str | None:
+    """地點在台灣的哪一區(北部、中部、南部、東部、離島);國外是 None。橫幅依此畫當地的風景。"""
+    loc = payload.get("location") or {}
+    if loc.get("latitude") is None or loc.get("longitude") is None:
+        return None
+    return briefing.region(loc["latitude"], loc["longitude"])
+
+
 def _cross_lede(names: list[str], payloads: dict[str, dict]) -> str:
     """一組地點合起來的結論。只有一個地點時,「各地都有雨」不通順,改用那個地點自己的結論。"""
     if len(names) == 1:
@@ -1806,6 +1930,7 @@ def _overview_body(names: list[str], payloads: dict[str, dict], index: dict[str,
     hero = _hero(
         first["days"], names[0], slim=True,
         low=any(r["kind"] == "low" for r in first["briefing"]["roles"]), south=(first["location"].get("latitude") or 0) < 0,
+        region=_region_of(first),
     )
     return (
         f"{hero}{_glance(names, by_place, index)}"
@@ -1845,6 +1970,7 @@ def _overview(names: list[str], payloads: dict[str, dict] | None) -> str:
             "rows": _hero_rows(payloads[n]["days"]),
             "low": any(r["kind"] == "low" for r in payloads[n]["briefing"]["roles"]),
             "south": (payloads[n]["location"].get("latitude") or 0) < 0,
+            "region": _region_of(payloads[n]),
         }
         for n in names
     }
