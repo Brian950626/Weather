@@ -1670,7 +1670,7 @@ class HeroBannerTest(unittest.TestCase):
         import html as html_module
         import re
 
-        raw = re.search(r'<div class="hero" data-days="([^"]*)">', self.page).group(1)
+        raw = re.search(r'<div class="hero" data-days="([^"]*)" data-region="北部">', self.page).group(1)  # 台北在北部
         days = json.loads(html_module.unescape(raw))
         self.assertEqual(len(days), 7)
         self.assertEqual(set(days[0]), {"day", "sky", "hi", "lo", "pop", "wind", "cloud"})
@@ -1715,7 +1715,8 @@ class EffectsTest(unittest.TestCase):
     def test_page_stays_small(self):
         import gzip
 
-        self.assertLess(len(gzip.compress(self.page.encode("utf-8"))), 60_000)  # 一個地點、壓縮後
+        # 一個地點、壓縮後;四區的台灣風景約佔 3 KB
+        self.assertLess(len(gzip.compress(self.page.encode("utf-8"))), 62_000)
         self.assertLess(len(self.site.FX_JS.encode("utf-8")), 4_000)
 
     def test_everything_respects_reduced_motion(self):
@@ -1880,6 +1881,48 @@ class CompareTest(unittest.TestCase):
         self.assertIn("b.textContent='再試一次'", js)  # 並且可以再試一次
         self.assertIn("const ovKey=sig=>'ov:'+built+':'+sig", js)  # 畫好的比較表跟著這一版的資料記住,重新整理不必重算
         self.assertIn("const sig=JSON.stringify([pre,cus,cus.map(p=>index[p.name])])", js)  # 分頁位置變了就重畫,連結才不會指錯
+
+
+class TaiwanScenery(unittest.TestCase):
+    """橫幅與頁面底部的台灣風景:依地點在台灣的哪一區來畫,國外用原本的山丘。"""
+
+    @classmethod
+    def setUpClass(cls):
+        from weekcast import site
+
+        cls.site = site
+        with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()):
+            site.main(["台北", "--out", tmp, "--from-file", FIXTURE])
+            cls.page = (Path(tmp) / "index.html").read_text(encoding="utf-8")
+
+    def test_banner_knows_the_region(self):
+        self.assertIn('data-region="北部"', self.page)
+        self.assertIn('data-region="南部"', self.site._hero([], region="南部"))
+        self.assertNotIn("data-region", self.site._hero([]))  # 國外不畫台灣風景
+        self.assertEqual(self.site._region_of({"location": {"latitude": 22.37, "longitude": 120.59}}), "南部")  # 枋寮
+        self.assertEqual(self.site._region_of({"location": {"latitude": 23.98, "longitude": 121.6}}), "東部")  # 花蓮
+        self.assertIsNone(self.site._region_of({"location": {"latitude": 35.69, "longitude": 139.69}}))  # 東京
+        self.assertIsNone(self.site._region_of({"location": {}}))
+
+    def test_each_region_has_its_own_scene(self):
+        js = self.site.HERO_JS
+        for region, scene in (("北部", "north()"), ("中部", "central()"), ("南部", "south()"), ("東部", "east()")):
+            self.assertIn(f"if(region==='{region}')return {scene}", js)
+        self.assertIn('class="hill far"', js)  # 其他地方仍是原本的山丘
+        self.assertIn("g+=scape(box.dataset.region)+'</svg>'", js)
+        # 只切換預設地點時,換上那個地點的風景
+        self.assertIn("if(d.region)h.dataset.region=d.region", self.site.JS)
+
+    def test_page_bottom_scenery_is_light_and_optional(self):
+        js = self.site.HERO_JS
+        self.assertIn("land.id='land'", js)
+        self.assertIn("off=localStorage.getItem('bgfx')==='off'", js)  # 背景動畫關掉時一起關
+        self.assertIn("land.classList.toggle('go',k>.15&&!calm&&!thin)", js)  # 看得到才動;省流量與關閉動態時不動
+        self.assertIn("addEventListener('scroll',()=>{if(!rising){rising=true;requestAnimationFrame(rise)}},{passive:true})", js)
+        self.assertIn("#land{position:fixed;left:0;right:0;bottom:0;", self.page)
+        self.assertIn("z-index:-2", self.page)  # 在天氣動畫的畫布後面,雨落在風景前面
+        self.assertIn("@keyframes ls-train", self.page)
+        self.assertNotIn("// ---- 台灣風景", self.page)  # 說明寫在原始碼的註解裡,不送到瀏覽器
 
 
 class WeatherSceneTest(unittest.TestCase):
