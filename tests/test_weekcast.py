@@ -912,7 +912,7 @@ class SiteTest(unittest.TestCase):
             self.assertEqual(page.count(f'<section class="page{" on" if name == "overview" else ""}" data-page="{name}"'), 1)
         self.assertEqual(page.count('<section class="view"'), len(site.TABS))
         self.assertIn('<a href="#/place/0/summary">台北</a>', page)  # 總覽的表格連到地點頁
-        self.assertIn('<table class="glance">', page)  # 總覽頁的一覽表
+        self.assertIn('<table class="glance"', page)  # 總覽頁的一覽表
         self.assertNotIn("<th>主要影響系統</th><th><a", page)  # 總覽不再用多數決的單一欄位
         # 每個地點寫出自己的影響系統(不取多數決);現在放在一覽表下方「為什麼」的各地分段裡
         self.assertIn('<div class="why-row" data-place="台北"><a href="#/place/0/synoptic">台北</a><ol><li class="fair"><b>', page)
@@ -1183,8 +1183,8 @@ class BrowserSearchTest(unittest.TestCase):
         taipei.pop("runs")  # data.json 裡的預設地點也沒有 runs
         payloads = json.dumps({"台北": taipei, "東港": added}, ensure_ascii=False)
         html = browser.overview(json.dumps(["台北", "東港"]), payloads, json.dumps({"台北": 0, "東港": 5}))
-        self.assertIn('<tr data-place="東港"><th><a href="#/place/5/summary">東港</a></th>', html)  # 連到它在地點預報裡的分頁
-        self.assertIn('<tr data-place="台北"><th><a href="#/place/0/summary">台北</a></th>', html)
+        self.assertIn('<tr data-place="東港" data-tz="Asia/Taipei"><th><a href="#/place/5/summary">東港</a></th>', html)  # 連到它在地點預報裡的分頁
+        self.assertIn('<tr data-place="台北" data-tz="Asia/Taipei"><th><a href="#/place/0/summary">台北</a></th>', html)
         self.assertIn('<div class="why-row" data-place="東港">', html)
         self.assertIn('class="hero" data-days=', html)
         self.assertIn('data-name="台北"', html)  # 橫幅是第一個地點
@@ -1377,10 +1377,11 @@ class ReadabilityTest(unittest.TestCase):
         cls.place = cls.page[cls.page.index('<article class="place"'):]
 
     def test_plain_summary_comes_before_the_professional_one(self):
-        self.assertLess(self.place.index('class="week"'), self.place.index('class="ribbon"'))
-        self.assertLess(self.place.index('class="ribbon"'), self.place.index("這一週分成"))
+        self.assertLess(self.place.index('class="ribbon"'), self.place.index('class="tabs"'))
         summary_tab = self.place[self.place.index('data-view="summary"'):self.place.index('data-view="daily"')]
-        self.assertIn("這一週分成", summary_tab)  # 專業版的結論收在摘要分頁裡
+        self.assertIn('class="week"', summary_tab)  # 白話總結收在摘要分頁最上方,不擋住其他分頁
+        self.assertIn("這一週分成", summary_tab)
+        self.assertLess(summary_tab.index('class="week"'), summary_tab.index("這一週分成"))
 
     def test_technical_stage_names_carry_a_plain_gloss(self):
         self.assertEqual(self.place.count('<small class="say">'), 3)
@@ -1670,7 +1671,7 @@ class HeroBannerTest(unittest.TestCase):
         import html as html_module
         import re
 
-        raw = re.search(r'<div class="hero" data-days="([^"]*)" data-region="北部">', self.page).group(1)  # 台北在北部
+        raw = re.search(r'<div class="hero" data-days="([^"]*)" data-region="北部" data-tz="Asia/Taipei">', self.page).group(1)  # 台北在北部
         days = json.loads(html_module.unescape(raw))
         self.assertEqual(len(days), 7)
         self.assertEqual(set(days[0]), {"day", "sky", "hi", "lo", "pop", "wind", "cloud"})
@@ -1715,8 +1716,8 @@ class EffectsTest(unittest.TestCase):
     def test_page_stays_small(self):
         import gzip
 
-        # 一個地點、壓縮後;四區的台灣風景約佔 3 KB
-        self.assertLess(len(gzip.compress(self.page.encode("utf-8"))), 62_000)
+        # 一個地點、壓縮後;含四區台灣風景、時區/雷達/更新提示與中英日三語詞庫
+        self.assertLess(len(gzip.compress(self.page.encode("utf-8"))), 74_000)
         self.assertLess(len(self.site.FX_JS.encode("utf-8")), 4_000)
 
     def test_everything_respects_reduced_motion(self):
@@ -1763,14 +1764,14 @@ class OverviewTest(unittest.TestCase):
 
     def test_table_comes_first_then_reasons(self):
         o = self.overview
-        order = [o.index(x) for x in ('<table class="glance">', "注意事項與劇烈天氣", "為什麼:天氣系統怎麼演變", 'class="why"', "各地的文字說明")]
+        order = [o.index(x) for x in ('<table class="glance"', "注意事項與劇烈天氣", "為什麼:天氣系統怎麼演變", 'class="why"', "各地的文字說明")]
         self.assertEqual(order, sorted(order))
         self.assertNotIn('class="wkd"', o)  # 不再把五個地點的整週文字攤在總覽頁
         self.assertNotIn('class="week"', o)
 
     def test_one_row_per_place_and_one_column_per_day(self):
-        table = self.overview[self.overview.index('<table class="glance">'):self.overview.index("</table>")]
-        self.assertEqual(table.count('<tr data-place="台北"><th><a href='), 1)  # 一個地點一列,標上地名讓讀者自選要比較的地點
+        table = self.overview[self.overview.index('<table class="glance"'):self.overview.index("</table>")]
+        self.assertEqual(table.count('<tr data-place="台北" data-tz="Asia/Taipei"><th><a href='), 1)  # 一個地點一列,標上地名讓讀者自選要比較的地點
         self.assertEqual(table.count('<th data-day='), 7)
         self.assertEqual(table.count('<td data-day='), 7)
         self.assertEqual(table.count('class="ico"'), 7)
@@ -1865,10 +1866,11 @@ class CompareTest(unittest.TestCase):
 
     def test_picker_is_on_the_page_and_remembered(self):
         o = self.page[self.page.index('<section class="page on" data-page="overview"'):self.page.index('<section class="page" data-page="place"')]
-        self.assertLess(o.index('id="pickchips"'), o.index('<table class="glance">'))  # 選單在一覽表上面
+        self.assertLess(o.index('id="pickchips"'), o.index('<table class="glance"'))  # 選單在一覽表上面
         self.assertIn('id="addcmp"', o)
         self.assertIn('id="ovdata"', o)
-        self.assertIn(".pick{display:none;margin:2px 0 14px}.js .pick{display:block}", self.page)  # 沒有 JavaScript 時不顯示用不了的選單
+        self.assertIn(".pick{display:none;", self.page)  # 沒有 JavaScript 時不顯示用不了的選單
+        self.assertIn(".js .pick{display:flex;", self.page)
         js = self.site.JS
         self.assertIn("localStorage.getItem('compare')", js)  # 記在讀者的瀏覽器裡
         self.assertIn("至少要選一個地點。", js)
@@ -2033,6 +2035,79 @@ class ScrollEffectsTest(unittest.TestCase):
         self.assertNotIn('data-low="1"', self.page)  # 樣本這一週沒有低壓或颱風
         self.assertIn('data-low="1"', self.site._hero([], low=True))
         self.assertIn('data-south="1"', self.site._hero([], south=True))  # 南半球螺旋方向相反
+
+
+class SiteReliabilityTest(unittest.TestCase):
+    """時區日期、延後載入雷達、不打斷讀者的更新提示。"""
+
+    @classmethod
+    def setUpClass(cls):
+        from weekcast import client, site
+
+        cls.site = site
+        bundle = client.load_raw(FIXTURE)
+        cls.raw, cls.upper_raw = client.split_bundle(bundle)
+        cls.period_raw = bundle.get("periods")
+        with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()):
+            site.main(["台北", "--out", tmp, "--from-file", FIXTURE])
+            cls.page = (Path(tmp) / "index.html").read_text(encoding="utf-8")
+
+    def test_place_and_glance_carry_timezone(self):
+        self.assertIn('<div class="pbody" data-tz="Asia/Taipei">', self.page)
+        self.assertIn('<table class="glance" data-tz="Asia/Taipei">', self.page)
+        self.assertIn("function dayIn(tz,shift)", self.site.JS)
+        self.assertIn("window.dayIn?dayIn(zoneOf(box))", self.site.HERO_JS)
+
+    def test_mixed_timezone_glance_omits_table_tz(self):
+        import copy
+
+        ny_raw = copy.deepcopy(self.raw)
+        ny_raw["latitude"], ny_raw["longitude"], ny_raw["timezone"] = 40.71, -74.01, "America/New_York"
+        _, tp = self.site.build_place("台北", self.raw, self.upper_raw, 7, self.period_raw)
+        _, ny = self.site.build_place("紐約", ny_raw, self.upper_raw, 7, self.period_raw)
+        body = self.site._overview_body(["台北", "紐約"], {"台北": tp, "紐約": ny})
+        self.assertIn('<table class="glance">', body)  # 混了不同時區,表頭不綁單一時區
+        self.assertIn('<tr data-place="台北" data-tz="Asia/Taipei">', body)
+        self.assertIn('<tr data-place="紐約" data-tz="America/New_York">', body)
+
+    def test_radar_loads_lazily_and_reduces_rainviewer_requests(self):
+        js = self.site.RADAR_JS
+        self.assertIn("if(shown())radarShow()", js)
+        self.assertNotIn("load();setInterval(load,3e5)", js)
+        self.assertIn("setInterval(()=>{if(shown())load()},3e5)", js)
+        self.assertIn("/512/{z}/{x}/{y}/2/1_1.png", js)
+        self.assertIn("f.time%1200===0", js)
+        self.assertIn("pool.get(f.url)", js)
+
+    def test_new_forecast_shows_toast_instead_of_forced_reload(self):
+        self.assertIn('<div id="newer" role="status" hidden>', self.page)
+        self.assertIn("offerNewer(d.generated)", self.site.JS)
+        self.assertIn("if(document.hidden&&!busy()){reloadNow();return}", self.site.JS)
+        self.assertIn("sessionStorage.setItem('wk:scroll'", self.site.JS)
+
+
+class I18nTest(unittest.TestCase):
+    """頁首語言切換(繁中 / English / 日本語)與氣象系統詞庫完整性。"""
+
+    def test_switcher_is_embedded_in_page(self):
+        from weekcast import i18n, site
+
+        with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()):
+            site.main(["台北", "--out", tmp, "--from-file", FIXTURE])
+            page = (Path(tmp) / "index.html").read_text(encoding="utf-8")
+        self.assertIn('id="lang"', page)
+        for code in ("zh", "en", "ja"):
+            self.assertIn(f'data-lang="{code}"', page)
+        self.assertIn("window.i18nApply=apply", page)
+        self.assertIn("localStorage.getItem('lang')", i18n.I18N_JS)
+
+    def test_all_synoptic_systems_have_en_and_ja_translations(self):
+        from weekcast import i18n, plain
+
+        for key in plain.SYSTEMS:
+            self.assertIn(key, i18n.SYSTEMS, f"缺少系統翻譯: {key}")
+            en, ja = i18n.SYSTEMS[key]
+            self.assertTrue(en and ja)
 
 
 if __name__ == "__main__":

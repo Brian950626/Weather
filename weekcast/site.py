@@ -27,7 +27,7 @@ from dataclasses import asdict
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import analysis, briefing, client, history, periods, plain, report, upper, verify
+from . import analysis, briefing, client, history, i18n, periods, plain, report, upper, verify
 from .cities import CITIES
 from .towns import TOWNS
 
@@ -49,11 +49,11 @@ FONTS = "https://fonts.googleapis.com/css2?family=LXGW+WenKai+TC:wght@400;700&di
 
 # 配色取自手繪天氣圖的習慣:降雨區塗綠、暖色用紅、冷色用藍、槽線用褐色。
 CSS = """
-:root{--paper:#f1f4f1;--sheet:#fcfdfb;--ink:#17201c;--ink2:#44524b;--muted:#69766e;--line:#d3dbd5;
+:root{--paper:#f1f4f1;--sheet:#fcfdfb;--ink:#17201c;--ink2:#44524b;--muted:#69766e;--line:#d3dbd5;--r:8px;--shadow:0 1px 2px rgba(23,32,28,.05),0 6px 18px -12px rgba(23,32,28,.16);
 --sun:#e39a0c;--cloud:#a9b6af;--cloud-dark:#6d7a73;--rain:#2c7a57;--rain-soft:#d2e7da;--rain-mid:#8fc4a8;--warm:#bf4226;--warm-soft:#f3d8ce;--cold:#2a5ca6;--cold-soft:#d5e0f1;--ochre:#8a5f12;--ochre-soft:#f0e4c6;
 --kai:"LXGW WenKai TC","BiauKai","DFKai-SB","Kaiti TC",KaiTi,serif;
 --sans:system-ui,-apple-system,"PingFang TC","Microsoft JhengHei","Noto Sans TC",sans-serif}
-@media (prefers-color-scheme:dark){:root{--paper:#121815;--sheet:#1a221e;--ink:#e8eee9;--ink2:#b9c5bd;--muted:#93a198;--line:#2f3a34;
+@media (prefers-color-scheme:dark){:root{--paper:#121815;--sheet:#1a221e;--ink:#e8eee9;--ink2:#b9c5bd;--muted:#93a198;--line:#2f3a34;--shadow:0 1px 2px rgba(0,0,0,.25),0 8px 20px -12px rgba(0,0,0,.5);
 --sun:#f3c04a;--cloud:#a3b1a9;--cloud-dark:#70807a;--rain:#5dbf93;--rain-soft:#1f4a37;--rain-mid:#3a7f61;--warm:#f08462;--warm-soft:#5a2a1d;--cold:#7fa8ea;--cold-soft:#22375c;--ochre:#d8ae55;--ochre-soft:#4a3a16}}
 *{box-sizing:border-box}
 html{scroll-padding-top:60px}
@@ -62,13 +62,13 @@ a{color:inherit;text-decoration-color:var(--rain);text-decoration-thickness:2px;
 a:hover{color:var(--rain)}
 :focus-visible{outline:2px solid var(--cold);outline-offset:2px}
 h1,h2,h3,.lede,.brand{font-family:var(--kai);font-weight:700;letter-spacing:.02em}
-h1{font-size:34px;line-height:1.25;margin:0 0 6px}
-h2{font-size:23px;line-height:1.35;margin:40px 0 10px}
-h3{font-size:18px;line-height:1.4;margin:22px 0 6px}
+h1{font-size:30px;line-height:1.25;margin:0 0 8px}
+h2{font-size:22px;line-height:1.35;margin:32px 0 10px}
+h3{font-size:18px;line-height:1.4;margin:20px 0 6px}
 p{margin:8px 0}
-.lede{font-size:21px;line-height:1.65;max-width:38em;margin:10px 0 18px}
-.sub{color:var(--ink2);font-size:14px;margin:4px 0;max-width:46em}
-ul{margin:8px 0;padding-left:22px;max-width:46em}li{margin:5px 0}
+.lede{font-size:20px;line-height:1.65;max-width:44em;margin:10px 0 16px}
+.sub{color:var(--ink2);font-size:14px;margin:4px 0;max-width:56em}
+ul{margin:8px 0;padding-left:22px;max-width:56em}li{margin:5px 0}
 .top{background:var(--sheet);border-bottom:2px solid var(--ink)}
 .top .in{max-width:1120px;margin:0 auto;padding:0 20px;display:flex;align-items:baseline;column-gap:28px;flex-wrap:wrap}
 .brand{font-size:22px;padding:13px 0 11px;text-decoration:none}
@@ -76,13 +76,13 @@ ul{margin:8px 0;padding-left:22px;max-width:46em}li{margin:5px 0}
 .nav a{padding:15px 12px 11px;text-decoration:none;border-bottom:4px solid transparent;color:var(--ink2);white-space:nowrap}
 .nav a[aria-current=page]{color:var(--ink);border-bottom-color:var(--rain);font-weight:600}
 #fresh{margin:0 0 0 auto;padding:6px 0;font-size:13px;color:var(--muted);max-width:none}
-main{max-width:1120px;margin:0 auto;padding:30px 20px 72px}
+main{max-width:1120px;margin:0 auto;padding:24px 20px 72px}
 .js .page:not(.on),.js article.place:not(.on),.js .view:not(.on){display:none}
-.sheet{background:var(--sheet);border:1px solid var(--line);border-radius:4px;padding:16px 18px;margin:10px 0}
-.week{background:var(--sheet);border:1px solid var(--line);border-left:6px solid var(--rain);border-radius:4px;padding:14px 20px 12px;margin:6px 0 22px;max-width:52em}
-.week .wk{font-size:13px;color:var(--muted);margin:0;letter-spacing:.08em}
-.week .wh{font-family:var(--kai);font-weight:700;font-size:24px;line-height:1.45;margin:2px 0 8px}
-.week ul{margin:6px 0 10px}
+.sheet{background:var(--sheet);border:1px solid var(--line);border-radius:var(--r);padding:16px 18px;margin:10px 0;box-shadow:var(--shadow)}
+.week{background:var(--sheet);border:1px solid var(--line);border-left:5px solid var(--rain);border-radius:var(--r);padding:16px 22px 14px;margin:14px 0 22px;box-shadow:var(--shadow)}
+.week .wk{font-size:12px;color:var(--muted);margin:0;letter-spacing:.1em;text-transform:uppercase}
+.week .wh{font-family:var(--kai);font-weight:700;font-size:23px;line-height:1.45;margin:2px 0 10px}
+.week ul{margin:6px 0 10px;max-width:54em}.week p{max-width:54em}
 .wkd{margin:8px 0}.wkd>summary{cursor:pointer;font-weight:600;padding:6px 0}.wkd[open]>summary{color:var(--muted);font-weight:400}
 .wkd .week{margin:4px 0 10px}
 .pd{border-top:1px solid var(--line);padding:10px 0}.pd:first-child{border-top:0}.pd h3{margin:0 0 4px}
@@ -98,100 +98,111 @@ table.zone td{white-space:nowrap}
 td small,th small{color:var(--ink2);font-size:13px}
 caption{caption-side:bottom;text-align:left;color:var(--ink2);font-size:13px;padding:8px 12px 0}
 .wx{font-family:var(--kai);font-weight:700;font-size:16px}
-.ribwrap{overflow-x:auto;margin:6px 0 4px}
-.ribbon{display:grid;grid-template-columns:repeat(var(--n),minmax(94px,1fr));min-width:calc(var(--n)*94px);background:var(--sheet);border:1px solid var(--line);border-radius:4px}
-.stage{padding:7px 12px 9px;border-top:5px solid var(--ochre);border-bottom:1px solid var(--line);font-family:var(--kai);font-weight:700;line-height:1.4;background:var(--ochre-soft)}
+.ribwrap{overflow-x:auto;margin:6px 0 8px}
+.ribbon{display:grid;grid-template-columns:repeat(var(--n),minmax(98px,1fr));min-width:calc(var(--n)*98px);background:var(--sheet);border:1px solid var(--line);border-radius:var(--r);overflow:hidden;box-shadow:var(--shadow)}
+.stage{padding:7px 10px 8px;border-top:4px solid var(--ochre);border-bottom:1px solid var(--line);font-family:var(--kai);font-weight:700;font-size:15px;line-height:1.35;background:var(--ochre-soft)}
 .stage.rain{border-top-color:var(--rain);background:var(--rain-soft)}.stage.cold{border-top-color:var(--cold);background:var(--cold-soft)}
-.stage small{display:block;font:400 12px/1.5 var(--sans);color:var(--ink2)}
-.stage small.say{font-size:13px;margin-top:2px}
+.stage small{display:block;font:400 11.5px/1.4 var(--sans);color:var(--ink2)}
+.stage small.say{font-size:12px;margin-top:2px;opacity:.88}
 .zone small{display:block;font-size:12px;line-height:1.45;color:var(--muted);font-weight:400;max-width:17em;white-space:normal}
 .swipe{display:none;font-size:13px;color:var(--muted);margin:4px 0}
-.rel{display:inline-block;font:600 12px/1.5 var(--sans);font-style:normal;color:var(--sheet);background:var(--ink);border-radius:3px;padding:0 5px;margin-left:6px;vertical-align:middle}
+.rel{display:inline-block;font:600 11.5px/1.5 var(--sans);font-style:normal;color:var(--sheet);background:var(--ink);border-radius:3px;padding:0 5px;margin-left:5px;vertical-align:middle}
 .past{opacity:.5}.past .rel{background:var(--muted)}
 #fresh.stale{color:var(--warm);font-weight:600}
-#renew{font:inherit;font-weight:600;margin-left:8px;padding:2px 10px;border:1px solid var(--warm);border-radius:4px;background:var(--sheet);color:var(--warm);cursor:pointer}
+#renew{font:inherit;font-weight:600;margin-left:8px;padding:2px 10px;border:1px solid var(--warm);border-radius:6px;background:var(--sheet);color:var(--warm);cursor:pointer}
 .renewed{color:var(--rain)}
-details.nums dl{margin:6px 0;display:grid;grid-template-columns:max-content 1fr;gap:4px 14px}
+#newer{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);z-index:9;display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:6px 10px;
+background:var(--ink);color:var(--sheet);padding:8px 8px 8px 18px;border-radius:999px;font-size:14px;max-width:calc(100% - 24px);
+box-shadow:0 14px 34px -14px rgba(0,0,0,.55)}
+#newer button{font:inherit;font-weight:600;border:0;border-radius:999px;padding:5px 14px;cursor:pointer}
+#newer .go{background:var(--rain);color:var(--sheet)}#newer .later{background:transparent;color:inherit;opacity:.72}#newer .later:hover{opacity:1}
+@media (max-width:760px){#newer{bottom:calc(66px + env(safe-area-inset-bottom));border-radius:14px}}
+@media (prefers-reduced-motion:no-preference){#newer:not([hidden]){animation:toast-in .4s cubic-bezier(.2,.8,.2,1)}
+@keyframes toast-in{from{opacity:0;transform:translate(-50%,14px)}to{opacity:1;transform:translate(-50%,0)}}}
+details.nums dl{margin:8px 0 4px;display:grid;grid-template-columns:max-content 1fr;gap:4px 14px}
 details.nums dt{font-weight:600;color:var(--ink);white-space:nowrap}details.nums dd{margin:0}
 .legend .lg{display:inline-block;width:92px;height:10px;border-radius:2px;margin-right:8px;vertical-align:middle;background:linear-gradient(90deg,#a9e3ff,#1877d2 45%,#f2d53c 72%,#e03a2c)}
 .stage:not(.s1),.d:not(.d1){border-left:1px solid var(--line)}
-.d{padding:10px 6px 12px;display:flex;flex-direction:column;align-items:center;gap:5px;text-align:center}
-.d b{font-size:15px}.d b span{color:var(--muted);font-weight:400;margin-left:4px}
+.d{padding:10px 6px 12px;display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center}
+.d b{font-size:15px;white-space:nowrap}.d b span{color:var(--muted);font-weight:400;margin-left:3px}
 .d .wx{min-height:1.7em}
-.tcol{height:104px;display:flex;flex-direction:column;align-items:center;font-size:14px;line-height:1.5}
+.tcol{height:100px;display:flex;flex-direction:column;align-items:center;font-size:14px;line-height:1.45}
 .tcol s{display:block;min-height:0}
-.tcol i{display:block;width:12px;min-height:6px;border-radius:2px;background:linear-gradient(var(--warm),var(--cold))}
+.tcol i{display:block;width:10px;min-height:6px;border-radius:99px;background:linear-gradient(var(--warm),var(--cold))}
 .rcol{width:54px;height:38px;display:flex;align-items:flex-end;border-bottom:1px solid var(--ink2)}
 .rcol i{display:block;width:100%;background:var(--rain)}
 .rcol i,.pcol u i{background:linear-gradient(to top,var(--rain) var(--m,100%),var(--rain-mid) var(--m,100%))}
 .grid td.cell>i{background:linear-gradient(to right,var(--rain) var(--m,100%),var(--rain-mid) var(--m,100%))}
-.pcol{display:flex;gap:3px;align-items:flex-start}
-.pcol span{display:flex;flex-direction:column;align-items:center;width:19px;line-height:1.25}
-.pcol u{display:flex;align-items:flex-end;width:13px;height:38px;border-bottom:1px solid var(--ink2)}
-.pcol u i{display:block;width:100%;min-height:1px}
-.pcol b{font-size:11px;font-weight:600;margin-top:2px}.pcol b small{display:none}
+.pcol{display:flex;gap:4px;align-items:flex-start;margin-top:2px}
+.pcol span{display:flex;flex-direction:column;align-items:center;width:20px;line-height:1.25}
+.pcol u{display:flex;align-items:flex-end;width:13px;height:36px;border-bottom:1px solid var(--ink2)}
+.pcol u i{display:block;width:100%;min-height:1px;border-radius:1px 1px 0 0}
+.pcol b{font-size:11px;font-weight:600;margin-top:3px}.pcol b small{display:none}
 .pcol em{font-style:normal;font-size:11px;color:var(--muted);width:1em;overflow:hidden;white-space:nowrap}
 .pcol .na b{color:var(--muted)}
-.pop{font-size:14px;font-weight:600}
-.conf{display:inline-flex;align-items:center;gap:2px;font-size:13px;color:var(--ink2);white-space:nowrap}
-.conf i{width:6px;height:11px;background:var(--line)}
+.pop{font-size:13.5px;font-weight:600}
+.conf{display:inline-flex;align-items:center;gap:2px;font-size:12.5px;color:var(--ink2);white-space:nowrap}
+.conf i{width:6px;height:10px;border-radius:1px;background:var(--line)}
 .conf.c1 i:nth-child(-n+1),.conf.c2 i:nth-child(-n+2),.conf.c3 i:nth-child(-n+3),.conf.c4 i:nth-child(-n+4),.conf.c5 i{background:var(--ink)}
 .conf em{font-style:normal;margin-left:5px}
 .d .conf{flex-wrap:wrap;justify-content:center;row-gap:3px;white-space:normal}.d .conf em{flex-basis:100%;margin-left:0}
-.key{font-size:13px;color:var(--ink2);margin:6px 0 0}
-.tabs{position:sticky;top:0;z-index:5;background:var(--paper);display:flex;gap:2px;overflow-x:auto;border-bottom:1px solid var(--ink);margin:22px 0 0}
-.tabs button{font:inherit;background:none;border:0;border-bottom:4px solid transparent;padding:12px 14px 8px;color:var(--ink2);cursor:pointer;white-space:nowrap}
-.tabs button[aria-selected=true]{color:var(--ink);font-weight:600;border-bottom-color:var(--ink)}
-.view>h2:first-child{margin-top:26px}
+.key{font-size:13.5px;color:var(--ink2);margin:6px 0}
+.tabs{position:sticky;top:0;z-index:5;background:color-mix(in srgb,var(--paper) 94%,transparent);backdrop-filter:blur(6px);display:flex;gap:2px;overflow-x:auto;border-bottom:1px solid var(--ink);margin:14px 0 0}
+.tabs button{font:inherit;background:none;border:0;border-bottom:3px solid transparent;padding:11px 14px 8px;color:var(--ink2);cursor:pointer;white-space:nowrap}
+.tabs button[aria-selected=true]{color:var(--ink);font-weight:600;border-bottom-color:var(--rain)}
+.view>h2:first-child{margin-top:22px}
+/* 地點頁頂部工具列:地點切換與搜尋合併在同一排 */
+.placebar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 14px;margin:0 0 14px}
 #places{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
-#places button[role=tab],#hits button,#radar button{font:inherit;font-size:15px;padding:5px 13px;border:1px solid var(--ink2);border-radius:4px;background:transparent;color:var(--ink);cursor:pointer}
+#places button[role=tab],#hits button,#radar button{font:inherit;font-size:14.5px;padding:5px 13px;border:1px solid var(--line);border-radius:999px;background:var(--sheet);color:var(--ink);cursor:pointer}
 #places button[aria-selected=true],#radar button[aria-pressed=true]{background:var(--ink);color:var(--sheet);border-color:var(--ink)}
 #places .x{margin-left:6px;opacity:.7}#places .x:hover{opacity:1}
-#find{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:10px 0 22px}
-#q{font:inherit;font-size:15px;padding:6px 10px;border:1px solid var(--ink2);border-radius:4px;background:var(--sheet);color:var(--ink);width:min(330px,100%)}
-#find>button{font:inherit;font-size:15px;padding:6px 14px;border:1px solid var(--ink);border-radius:4px;background:var(--ink);color:var(--sheet);cursor:pointer}
-#fmsg{font-size:14px;color:var(--ink2)}#hits{display:flex;flex-wrap:wrap;gap:6px;flex-basis:100%}
+#find{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:0}
+#q{font:inherit;font-size:14px;padding:5px 11px;border:1px solid var(--line);border-radius:6px;background:var(--sheet);color:var(--ink);width:265px}
+#find>button{font:inherit;font-size:14px;padding:5px 14px;border:1px solid var(--ink);border-radius:6px;background:var(--ink);color:var(--sheet);cursor:pointer;white-space:nowrap}
+#fmsg{font-size:13.5px;color:var(--ink2);flex-basis:100%}#hits{display:flex;flex-wrap:wrap;gap:6px;flex-basis:100%}
 [hidden]{display:none!important}
-/* 總覽:自選比較的地點 */
-.pick{display:none;margin:2px 0 14px}.js .pick{display:block}
-.pick-h{margin:0 0 6px;font-weight:600}.pick-h small{font-weight:400;color:var(--muted);margin-left:8px;font-size:13px}
+/* 總覽:自選比較的地點(精簡單排工具列,讓一覽表升到首屏) */
+.pick{display:none;margin:2px 0 14px;padding:10px 14px;background:var(--sheet);border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--shadow)}.js .pick{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
+.pick-h{margin:0;font-size:14px;font-weight:600;color:var(--ink2);white-space:nowrap}.pick-h small{display:none}
 #pickchips{display:flex;flex-wrap:wrap;gap:6px}
-#pickchips label{display:inline-flex;align-items:center;gap:6px;padding:4px 12px 4px 9px;border:1px solid var(--ink2);border-radius:999px;background:var(--sheet);font-size:15px;cursor:pointer;user-select:none}
+#pickchips label{display:inline-flex;align-items:center;gap:5px;padding:3px 11px 3px 8px;border:1px solid var(--line);border-radius:999px;background:var(--paper);font-size:14px;cursor:pointer;user-select:none}
 #pickchips label.custom{border-style:dashed}
 #pickchips input{margin:0;accent-color:var(--rain)}
 #pickchips label:has(input:checked){background:var(--ink);color:var(--sheet);border-color:var(--ink)}
 #pickchips label:has(input:focus-visible){outline:2px solid var(--cold);outline-offset:2px}
-#addcmp{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:8px 0 0}
-#addq{font:inherit;font-size:14px;padding:5px 10px;border:1px solid var(--ink2);border-radius:4px;background:var(--sheet);color:var(--ink);flex:1 1 180px;min-width:0;max-width:330px}
-#addcmp>button{font:inherit;font-size:14px;padding:5px 12px;border:1px solid var(--ink2);border-radius:4px;background:transparent;color:var(--ink);cursor:pointer}
-#addmsg{font-size:13px;color:var(--ink2)}#addmsg button{font:inherit;font-size:13px;padding:2px 9px;margin-left:6px;border:1px solid var(--ink2);border-radius:4px;background:transparent;color:var(--ink);cursor:pointer}#addhits{display:flex;flex-wrap:wrap;gap:6px;flex-basis:100%}
-#addhits button{font:inherit;font-size:14px;padding:4px 11px;border:1px solid var(--ink2);border-radius:4px;background:transparent;color:var(--ink);cursor:pointer}
-.stages{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));background:var(--sheet);border:1px solid var(--line);border-radius:4px;margin:10px 0}
-.stg{padding:14px 18px 16px;border-top:5px solid var(--ochre)}
+#addcmp{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:0 0 0 auto}
+#addq{font:inherit;font-size:14px;padding:4px 10px;border:1px solid var(--line);border-radius:6px;background:var(--paper);color:var(--ink);width:200px;min-width:0}
+#addcmp>button{font:inherit;font-size:14px;padding:4px 12px;border:1px solid var(--ink2);border-radius:6px;background:var(--sheet);color:var(--ink);cursor:pointer;white-space:nowrap}
+#addmsg{font-size:13px;color:var(--ink2)}#addmsg button{font:inherit;font-size:13px;padding:2px 9px;margin-left:6px;border:1px solid var(--ink2);border-radius:6px;background:transparent;color:var(--ink);cursor:pointer}#addhits{display:flex;flex-wrap:wrap;gap:6px;flex-basis:100%}
+#addhits button{font:inherit;font-size:14px;padding:4px 11px;border:1px solid var(--line);border-radius:999px;background:var(--paper);color:var(--ink);cursor:pointer}
+.stages{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));background:var(--sheet);border:1px solid var(--line);border-radius:var(--r);margin:10px 0;overflow:hidden;box-shadow:var(--shadow)}
+.stg{padding:14px 18px 16px;border-top:4px solid var(--ochre)}
 .stg.rain{border-top-color:var(--rain)}.stg.cold{border-top-color:var(--cold)}
 .stg .when{font-size:13px;color:var(--ink2);margin:0}
-.stg h3{margin:2px 0 8px;font-size:20px}
+.stg h3{margin:2px 0 8px;font-size:19px}
 .stg p{margin:6px 0;font-size:15px}
 .stg .why{font-size:13px;color:var(--ink2)}
-.reason{margin:14px 0 22px;padding-left:16px;border-left:5px solid var(--ochre)}
+.reason{margin:14px 0 22px;padding-left:16px;border-left:4px solid var(--ochre)}
 .reason.rain{border-left-color:var(--rain)}.reason.cold{border-left-color:var(--cold)}
 .reason h3{margin-top:0}
 .reason dl{margin:6px 0;display:grid;grid-template-columns:max-content 1fr;gap:4px 16px;font-size:15px;max-width:60em}
 .reason dt{font-weight:600;white-space:nowrap}.reason dd{margin:0}
-details.how{font-size:14px;color:var(--ink2);margin:8px 0;max-width:46em}
-details.how summary{cursor:pointer;color:var(--ink)}
+details.how{font-size:13.5px;color:var(--ink2);margin:8px 0;background:var(--sheet);border:1px solid var(--line);border-radius:var(--r);padding:7px 14px}
+details.how summary{cursor:pointer;color:var(--ink);font-weight:600}
+details.how[open] summary{margin-bottom:6px}
 .verdict-ok{color:var(--rain);font-weight:600}.verdict-miss{color:var(--warm);font-weight:600}.verdict-fa{color:var(--ochre);font-weight:600}
 svg{display:block;min-width:620px;width:100%}
 svg.sprite{position:absolute;min-width:0;width:0;height:0}
 /* 總覽的一覽表 */
-.hero[data-slim]{height:132px;margin-bottom:14px}
-table.glance{border-collapse:separate;border-spacing:0;background:var(--sheet);border:1px solid var(--line);border-radius:4px;font-size:14px}
+.hero[data-slim]{height:126px;margin-bottom:14px}
+table.glance{border-collapse:separate;border-spacing:0;background:var(--sheet);border:1px solid var(--line);border-radius:var(--r);font-size:14px;overflow:hidden;box-shadow:var(--shadow)}
 .glance caption{caption-side:bottom;text-align:left;color:var(--ink2);font-size:13px;padding:8px 2px 0}
 .glance th,.glance td{border-bottom:1px solid var(--line);padding:8px 6px;text-align:center;vertical-align:top}
 .glance tbody tr:last-child th,.glance tbody tr:last-child td{border-bottom:0}
 .glance thead th{font-weight:600;color:var(--ink);white-space:nowrap;border-bottom:2px solid var(--ink)}
 .glance thead th span{color:var(--muted);font-weight:400;margin-left:3px}
-.glance thead th:first-child,.glance tbody th{text-align:left;padding-left:12px}
+.glance thead th:first-child,.glance tbody th{text-align:left;padding-left:14px}
 .glance tbody th{font-family:var(--kai);font-size:17px;white-space:nowrap;vertical-align:middle}
 .glance tbody th a{text-decoration:none}
 .glance td{min-width:84px;border-left:1px solid var(--line)}
@@ -202,15 +213,16 @@ table.glance{border-collapse:separate;border-spacing:0;background:var(--sheet);b
 .glance .pb i{display:block;height:100%;background:var(--rain);transform-origin:left}
 .glance small{display:block;font-size:12px;color:var(--muted)}
 .glance td.today,.glance th.today{background:color-mix(in srgb,var(--rain-soft) 32%,transparent)}
-.why{display:grid;gap:10px;margin:10px 0}
-.why-row{display:grid;grid-template-columns:5.5em 1fr;gap:4px 14px;align-items:start;padding:10px 0;border-top:1px solid var(--line)}
-.why-row>a{font-family:var(--kai);font-weight:700;font-size:17px;text-decoration:none}
-.why ol{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:8px}
-.why li{flex:1 1 240px;margin:0;padding:8px 12px;border-left:4px solid var(--ochre);background:var(--ochre-soft);border-radius:2px;font-size:15px}
-.why li.wet{border-left-color:var(--rain);background:var(--rain-soft)}
-.why li b{display:block;font-size:13px;color:var(--ink2)}
-.why li small{display:block;font-size:13px;color:var(--ink2);margin-top:2px}
-ul.texts li{margin:6px 0}
+.why{display:grid;gap:6px;margin:10px 0}
+.why-row{display:grid;grid-template-columns:5.2em 1fr;gap:4px 14px;align-items:start;padding:10px 0;border-top:1px solid var(--line)}
+.why-row>a{font-family:var(--kai);font-weight:700;font-size:17px;text-decoration:none;padding-top:6px}
+.why ol{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px}
+.why li{margin:0;padding:9px 12px;border:1px solid var(--line);border-left:4px solid var(--ochre);background:var(--sheet);border-radius:6px;font-size:14.5px;box-shadow:var(--shadow)}
+.why li.wet{border-left-color:var(--rain)}
+.why li b{display:block;font-size:12.5px;color:var(--muted)}
+.why li small{display:block;font-size:12.5px;color:var(--ink2);margin-top:3px;line-height:1.45}
+ul.texts{list-style:none;padding:10px 16px;margin:10px 0;max-width:none;background:var(--sheet);border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--shadow)}
+ul.texts li{margin:0;padding:7px 0;border-top:1px solid var(--line)}ul.texts li:first-child{border-top:0}
 /* 動態效果:只在讀者沒有關閉動態效果時才播 */
 .rcol i{transform-origin:bottom}.grid td.cell i{transform-origin:left}
 @media print{[data-fxk]{opacity:1!important;transform:none!important}}
@@ -234,7 +246,7 @@ ul.texts li{margin:6px 0}
 .tabs button,#places button,.nav a{transition:color .2s,border-color .25s,background-color .2s}
 }
 /* 天氣景象橫幅 */
-.hero{position:relative;height:190px;border-radius:6px;overflow:hidden;margin:8px 0 18px;border:1px solid var(--line);
+.hero{position:relative;height:186px;border-radius:var(--r);overflow:hidden;margin:6px 0 14px;border:1px solid var(--line);box-shadow:var(--shadow);
 --sky1:#8fc3ee;--sky2:#dff0fb;--hill1:#9fc6ae;--hill2:#5f9a7b;--hcloud:#ffffff;--hdark:#c9d3d8;--cap:#12202b}
 .hero.mild{--sky1:#a9c6dd;--sky2:#e6eef3;--hcloud:#f6f9fa}
 .hero.grey{--sky1:#9fb0ba;--sky2:#d8dfe2;--hill1:#93ab9d;--hill2:#5a8370;--hcloud:#e9eef0;--hdark:#aab6bc}
@@ -256,7 +268,8 @@ padding:2px 10px;border-radius:999px;pointer-events:none;opacity:0;transition:op
 .hero{background:linear-gradient(var(--sky1),var(--sky2))}.hero .sky{fill:transparent}
 .hero .disc{fill:var(--sun)}.hero .glow{fill:var(--sun);opacity:.28}.hero .rays line{stroke:var(--sun);stroke-width:5;stroke-linecap:round}
 .hero .cl{fill:var(--hcloud);opacity:.92}.hero .cl.dk{fill:var(--hdark)}
-.hero .drop{stroke:var(--rain);stroke-width:2.6;stroke-linecap:round;opacity:.85}
+.hero .drop{stroke:color-mix(in srgb,var(--cold) 55%,var(--rain));stroke-width:1.5;stroke-linecap:round;opacity:.55}
+.hero .drop.far{stroke-width:1;opacity:.28}
 .hero .hill,#land .hill{fill:var(--hill2)}.hero .hill.far,#land .hill.far{fill:var(--hill1)}
 .ls-far{fill:color-mix(in srgb,var(--hill1) 50%,var(--sky2))}.ls-mid{fill:var(--hill1)}.ls-near{fill:var(--hill2)}
 .ls-bld{fill:color-mix(in srgb,var(--hill2) 55%,#2f3d47)}.ls-sea{fill:color-mix(in srgb,var(--sky1) 55%,var(--hill1))}
@@ -287,12 +300,14 @@ opacity:calc(var(--k,1)*.6);transform:translateY(calc((1 - var(--k,1))*60%))}
 @keyframes ls-bob{from{transform:rotate(-3deg) translateY(-.6px)}to{transform:rotate(3deg) translateY(.6px)}}
 @keyframes ls-swell{from{opacity:.25;transform:translateX(-4px)}to{opacity:.85;transform:translateX(4px)}}
 }
-.hero .cap{position:absolute;left:20px;bottom:16px;display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 14px;color:var(--cap);
-text-shadow:0 1px 6px color-mix(in srgb,var(--sky2) 70%,transparent)}
-.hero .cap .when{font-size:14px;font-weight:600;flex-basis:100%}
-.hero .cap b{font-family:var(--kai);font-size:34px;line-height:1.1}.hero .cap b small{font-size:16px;margin-left:4px}
-.hero .cap .t{font-size:26px;font-weight:700}.hero .cap .t i{font-style:normal;font-weight:400;font-size:18px}
-.hero .cap .p{font-size:15px;font-weight:600}
+/* 橫幅文字加上柔和毛玻璃襯底,疊在深色斷崖或雨景上仍然清楚 */
+.hero .cap{position:absolute;left:18px;bottom:14px;display:grid;grid-template-columns:repeat(3,auto);align-items:baseline;gap:2px 12px;color:var(--ink);
+background:color-mix(in srgb,var(--sheet) 76%,transparent);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);
+border:1px solid color-mix(in srgb,var(--sheet) 50%,var(--line));border-radius:var(--r);padding:8px 14px}
+.hero .cap .when{font-size:13px;font-weight:600;color:var(--ink2);grid-column:1/-1}
+.hero .cap b{font-family:var(--kai);font-size:32px;line-height:1.1}.hero .cap b small{font-size:15px;margin-left:4px}
+.hero .cap .t{font-size:24px;font-weight:700}.hero .cap .t i{font-style:normal;font-weight:400;font-size:17px;color:var(--ink2)}
+.hero .cap .p{font-size:14.5px;font-weight:600;color:var(--rain)}
 svg.ico{display:inline-block;min-width:0;width:1.7em;height:1.7em;vertical-align:-.5em;margin-right:.25em;flex:none;overflow:visible}
 .d .wx .ico{display:block;width:44px;height:44px;margin:0 auto 2px}
 .zone .wx .ico{width:30px;height:30px;vertical-align:-9px}
@@ -306,7 +321,7 @@ svg text{font:12px var(--sans);fill:var(--muted)}
 svg .val{fill:var(--ink2)}svg .gridline{stroke:var(--line)}
 svg .hi{fill:var(--warm-soft);stroke:var(--warm)}svg .lo{fill:var(--cold-soft);stroke:var(--cold)}svg .rn{fill:var(--rain-soft);stroke:var(--rain)}
 svg .whi{stroke:var(--warm)}svg .wlo{stroke:var(--cold)}svg .wrn{stroke:var(--rain)}
-#tip{position:fixed;pointer-events:none;background:var(--ink);color:var(--sheet);padding:6px 10px;border-radius:4px;font-size:13px;line-height:1.5;white-space:pre;display:none;z-index:9}
+#tip{position:fixed;pointer-events:none;background:var(--ink);color:var(--sheet);padding:6px 10px;border-radius:6px;font-size:13px;line-height:1.5;white-space:pre;display:none;z-index:9}
 .grid td.cell{position:relative;min-width:150px;white-space:nowrap;background:color-mix(in srgb,var(--rain-soft) var(--p,0%),transparent)}
 .grid td.cell b{font-size:15px}.grid td.cell span{color:var(--ink2);margin-left:6px}
 .grid td.cell .rn{font-size:13px;color:var(--ink2);margin-top:2px}.grid td.cell .rn strong{color:var(--ink)}
@@ -314,40 +329,43 @@ svg .whi{stroke:var(--warm)}svg .wlo{stroke:var(--cold)}svg .wrn{stroke:var(--ra
 .grid td.cell>i{position:absolute;left:0;bottom:0;height:4px}
 #radar .bar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:10px}
 #rtime{font-size:14px;color:var(--ink2);margin-left:auto}
-#map{height:min(64vh,520px);min-height:340px;border-radius:4px;background:var(--line)}
-#cwa{display:none;max-width:100%;border-radius:4px}
+#map{height:min(64vh,520px);min-height:340px;border-radius:var(--r);background:var(--line)}
+#cwa{display:none;max-width:100%;border-radius:var(--r)}
 .wait{font-size:16px;color:var(--ink2);margin:30px 0}
-footer{color:var(--ink2);font-size:13px;margin-top:56px;padding-top:14px;border-top:1px solid var(--line);max-width:60em}
+footer{color:var(--ink2);font-size:13px;margin-top:52px;padding-top:14px;border-top:1px solid var(--line)}
 @media (max-width:760px){
-h1{font-size:28px}.lede{font-size:19px}h2{font-size:21px}
-.top .in{padding:0 14px}main{padding:22px 14px 104px}
+h1{font-size:26px}.lede{font-size:19px}h2{font-size:20px}
+.top .in{padding:0 14px}main{padding:18px 14px 104px}
 #fresh{margin:0;padding:0 0 10px;flex-basis:100%}
 .nav{position:fixed;left:0;right:0;bottom:0;z-index:8;background:var(--sheet);border-top:2px solid var(--ink);justify-content:space-around;padding-bottom:env(safe-area-inset-bottom)}
 .nav a{flex:1;text-align:center;padding:9px 4px 11px;border-bottom:0;border-top:4px solid transparent;margin-top:-2px;font-size:15px}
 .nav a[aria-current=page]{border-top-color:var(--rain)}
+.placebar{gap:8px}#find,#addcmp{flex:1 1 100%;margin:0}#q,#addq{flex:1 1 0;width:auto}
 .reason dl{grid-template-columns:1fr}.reason dt{margin-top:6px}
 details.nums dl{grid-template-columns:1fr}details.nums dt{margin-top:6px}
 /* 手機:分頁列換行,不再往右捲到看不見;時間軸改成每天一列 */
-.tabs{position:static;flex-wrap:wrap;overflow:visible}.tabs button{padding:9px 10px 5px;font-size:15px}
+.tabs{position:static;flex-wrap:wrap;overflow:visible}.tabs button{padding:9px 10px 6px;font-size:15px}
 .ribbon{grid-template-columns:1fr;min-width:0}
 .stage{grid-column:auto!important;order:var(--o);border-left:0!important}
-.d{order:var(--o);display:grid;grid-template-columns:auto 1fr auto;grid-template-areas:"date wx temp" "pop pop conf" "per per per";align-items:center;gap:2px 12px;text-align:left;padding:9px 12px;border-left:0!important;border-bottom:1px solid var(--line)}
-.d b{grid-area:date}.d .wx{grid-area:wx;min-height:0;font-weight:600;white-space:nowrap}
-.d .wx .ico{display:inline-block;width:30px;height:30px;margin:0 6px 0 0;vertical-align:-9px}.d .pop{grid-area:pop}
+.d{order:var(--o);display:grid;grid-template-columns:auto 1fr auto;grid-template-areas:"date wx temp" "pop pop conf" "per per per";align-items:center;gap:3px 10px;text-align:left;padding:9px 12px;border-left:0!important;border-bottom:1px solid var(--line)}
+.d b{grid-area:date;white-space:nowrap}.d .wx{grid-area:wx;min-height:0;font-weight:600;white-space:nowrap}
+.d .wx .ico{display:inline-block;width:28px;height:28px;margin:0 5px 0 0;vertical-align:-8px}.d .pop{grid-area:pop}
 .tcol{grid-area:temp;height:auto;flex-direction:row;gap:3px;font-size:15px}.tcol s,.tcol i,.rcol{display:none}
 .tcol span:last-of-type::before{content:"/ ";color:var(--muted)}
 .pcol{grid-area:per;gap:6px;justify-content:space-between;margin-top:2px}
-.pcol span{flex:1;width:auto;flex-direction:row;flex-wrap:wrap;justify-content:center;column-gap:4px;background:var(--rain-soft);border-radius:3px;padding:3px 0 0;overflow:hidden;position:relative}
+.pcol span{flex:1;width:auto;flex-direction:row;flex-wrap:wrap;justify-content:center;column-gap:4px;background:var(--rain-soft);border-radius:4px;padding:3px 0 0;overflow:hidden;position:relative}
 .pcol em{order:-1;width:auto;font-size:12px;color:var(--ink2)}.pcol b{font-size:13px;margin:0}.pcol b small{display:inline;font-size:11px}
 .pcol u{order:2;flex-basis:100%;height:4px;border:0;margin-top:3px}.pcol u i{height:100%!important;width:var(--w,0);min-height:0;background:linear-gradient(to right,var(--rain) var(--m,100%),var(--rain-mid) var(--m,100%))}
 .d .conf{grid-area:conf;flex-wrap:nowrap;justify-self:end}.d .conf em{flex-basis:auto;margin-left:5px}
 .swipe{display:block}.wide{display:none}
-.hero[data-slim]{height:118px}
+.hero[data-slim]{height:126px}
 .glance tbody th,.glance thead th:first-child{position:sticky;left:0;z-index:1;background:var(--sheet);box-shadow:1px 0 0 var(--line)}
 .glance td{min-width:76px}.glance tbody th{font-size:16px;padding-left:10px}
-.why-row{grid-template-columns:1fr}
-.week .wh{font-size:21px}
-.hero{height:160px}.hero .cap{left:14px;bottom:12px}.hero .cap b{font-size:28px}.hero .cap .t{font-size:22px}
+.why-row{grid-template-columns:1fr}.why-row>a{padding-top:0}
+.week{padding:14px 16px}.week .wh{font-size:20px}
+/* 手機橫幅把文字放左上角,讓底部的台北 101 與海岸風景完整露出來 */
+.hero{height:176px}.hero .cap{left:12px;top:12px;bottom:auto;padding:6px 11px;gap:2px 10px;max-width:calc(100% - 24px)}
+.hero .cap b{font-size:23px}.hero .cap .t{font-size:18px}.hero .cap .p{font-size:13px}
 }
 @media (min-width:761px){.stg+.stg{border-left:1px solid var(--line)}}
 """
@@ -394,7 +412,8 @@ function stampText(extra){const h=(Date.now()-new Date(built))/36e5,old=h>=9;
  const ago=h<1?'不到 1 小時前':'約 '+Math.round(h)+' 小時前';
  fresh.classList.toggle('stale',old);
  fresh.textContent=(old?'資料已 '+Math.round(h)+' 小時沒有更新,內容可能過時。':'')+'更新於 '+local(built)+'('+ago+')'+(extra||'');
- if(old){const b=document.createElement('button');b.type='button';b.id='renew';b.textContent='立即重算';b.addEventListener('click',renew);fresh.appendChild(b)}}
+ if(old){const b=document.createElement('button');b.type='button';b.id='renew';b.textContent='立即重算';b.addEventListener('click',renew);fresh.appendChild(b)}
+ if(window.i18nApply)i18nApply()}
 stampText();
 // 排程沒跑、資料太舊時,讀者可以自己用最新資料重算目前的地點(和搜尋欄用同一套做法,在瀏覽器裡算)
 async function renew(){const s=secs()[cur];if(!s||s.dataset.pending)return;
@@ -406,19 +425,45 @@ async function renew(){const s=secs()[cur];if(!s||s.dataset.pending)return;
  else{const note=document.createElement('p');note.className='sub renewed';
   note.textContent='這個地點剛在你的瀏覽器裡用最新資料重算('+local(Date.now())+')。其他地點仍是上面寫的更新時間;預報趨勢與校驗要等網站下次自動更新。';
   s.querySelector('h1').after(note)}}
-// 依讀者裝置的日期標出今天、明天,已經過去的日子變淡
-function markDays(){const iso=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
- const now=new Date(),today=iso(now),next=iso(new Date(now.getFullYear(),now.getMonth(),now.getDate()+1));
- document.querySelectorAll('[data-day]').forEach(el=>{const d=el.dataset.day,word=d===today?'今天':d===next?'明天':d<today?'已過':'';
+// 依地點當地(外層 data-tz)的日期標今天、明天、已過
+function isoLocal(d){return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
+function dayIn(tz,shift){const now=new Date();let s=isoLocal(now);
+ if(tz){try{const p={};new Intl.DateTimeFormat('en-US',{timeZone:tz,year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(now).forEach(x=>{p[x.type]=x.value});
+  if(p.year&&p.month&&p.day)s=p.year+'-'+p.month+'-'+p.day}catch(e){}}
+ if(!shift)return s;return new Date(Date.UTC(+s.slice(0,4),+s.slice(5,7)-1,+s.slice(8,10)+shift)).toISOString().slice(0,10)}
+const zoneOf=el=>{const z=el&&el.closest&&el.closest('[data-tz]');return z?z.dataset.tz:''};
+window.dayIn=dayIn;window.zoneOf=zoneOf;
+function markDays(){const memo={};
+ document.querySelectorAll('[data-day]').forEach(el=>{const tz=zoneOf(el),k=memo[tz]||(memo[tz]=[dayIn(tz),dayIn(tz,1)]),today=k[0],next=k[1];
+  const d=el.dataset.day,word=d===today?'今天':d===next?'明天':d<today?'已過':'';
   el.classList.toggle('past',d<today);el.classList.toggle('today',d===today);
   const at=el.matches('[data-rel]')?el:el.querySelector('[data-rel]');if(!at)return;
   let tag=at.querySelector('.rel');if(!word){if(tag)tag.remove();return}
   if(!tag){tag=document.createElement('em');tag.className='rel';at.appendChild(tag)}tag.textContent=word})}
 markDays();setInterval(markDays,6e5);
+// 有新預報:出現提示,按了才重新載入;只有分頁在背景、沒有會被洗掉的東西時才自動更新
+const newer=document.getElementById('newer');let newerAt=null,dismissed=null;
+function busy(){if(document.querySelector('.renewed'))return true;
+ if([...document.querySelectorAll('input[type=search]')].some(i=>i.value.trim()))return true;
+ const ovb=document.getElementById('ovbody');if(ovb&&ovb.dataset.mode==='custom')return true;
+ return [...document.querySelectorAll('article.place .wait')].some(w=>w.textContent.trim())}
+function reloadNow(){try{sessionStorage.setItem('wk:scroll',JSON.stringify({hash:location.hash,y:Math.round(scrollY)}))}catch(e){}
+ location.replace(location.pathname+'?v='+Date.parse(newerAt||built)+location.hash)}
+function offerNewer(gen){newerAt=gen;
+ if(document.hidden&&!busy()){reloadNow();return}
+ if(!newer||dismissed===gen)return;
+ newer.querySelector('span').textContent='有新的預報(更新於 '+local(gen)+')';newer.hidden=false;if(window.i18nApply)i18nApply()}
 async function refresh(){try{const d=await(await fetch('data.json?t='+Date.now(),{cache:'no-store'})).json();
- if(d.generated&&d.generated!==built&&new Date(d.generated)>new Date(built)){location.replace(location.pathname+'?v='+Date.parse(d.generated)+location.hash);return}
+ if(d.generated&&d.generated!==built&&new Date(d.generated)>new Date(built)){offerNewer(d.generated);return}
  stampText(',上次檢查 '+local(Date.now()))}catch(e){stampText(',剛才檢查失敗,稍後再試')}}
 setInterval(refresh,6e5);document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()});
+if(newer){newer.querySelector('.go').addEventListener('click',reloadNow);
+ newer.querySelector('.later').addEventListener('click',()=>{dismissed=newerAt;newer.hidden=true})}
+// 重新載入後回到原本捲動的位置
+try{const k=JSON.parse(sessionStorage.getItem('wk:scroll')||'null');sessionStorage.removeItem('wk:scroll');
+ if(k&&k.hash===location.hash&&k.y>0){const back=()=>scrollTo(0,k.y),later=()=>{requestAnimationFrame(back);
+   setTimeout(()=>{if(scrollY<k.y-40)back()},900)};
+  if(document.readyState==='complete')later();else addEventListener('load',later,{once:true})}}catch(e){}
 
 // ---- 搜尋任意地點:在瀏覽器裡執行同一份 Python 分析程式 ----
 const form=document.getElementById('find'),box=document.getElementById('q'),hits=document.getElementById('hits'),msg=document.getElementById('fmsg');
@@ -552,7 +597,8 @@ function showPresets(pre){const sel=new Set(pre);
  const h=ov.querySelector('.hero'),d=OV.heroes[pre[0]];
  if(h&&d){h.dataset.days=JSON.stringify(d.rows);h.dataset.name=pre[0];
   if(d.low)h.dataset.low='1';else delete h.dataset.low;if(d.south)h.dataset.south='1';else delete h.dataset.south;
-  if(d.region)h.dataset.region=d.region;else delete h.dataset.region}}
+  if(d.region)h.dataset.region=d.region;else delete h.dataset.region;
+  if(d.tz)h.dataset.tz=d.tz;else delete h.dataset.tz}}
 function refreshOv(){markDays();if(window.heroPaint)heroPaint();if(window.fxRun)fxRun()}
 // 加入的地點若還沒在「地點預報」裡算過,順便填上,點過去就不必再等
 function fillTab(p,v){secs().forEach(s=>{if(s.dataset.pending&&s.dataset.name===p.name&&s.dataset.lat==p.lat){
@@ -794,16 +840,19 @@ def _ribbon(forecast, brief: briefing.Briefing, period_list=None) -> str:
             f"{_meter(f.confidence_label)}</div>"
         )
     parts.append("</div></div>")
-    parts.append(
+    return "".join(parts)
+
+
+def _ribbon_key(has_periods: bool) -> str:
+    return (
         '<p class="key">直條的上端是高溫、下端是低溫,各天畫在同一個刻度上;'
         + (
             "底下四根綠色小柱是凌晨、上午、下午、晚上各 6 小時的降雨機率(數字是 %),柱子裡深綠的部分是雨量達 5 毫米、需要撐傘的機率;"
-            if table
+            if has_periods
             else "綠色柱是降雨機率;"
         )
         + "方格越多,信心度越高。時段的顏色:綠色是降雨系統、藍色是冷空氣、黃褐色是天氣穩定;時段名稱下方的小字是白話說明。</p>"
     )
-    return "".join(parts)
 
 
 # --------------------------------------------------------------------------- #
@@ -1098,23 +1147,28 @@ def _hero_rows(days: list[dict]) -> list[dict]:
     ]
 
 
-def _hero(days: list[dict], name: str = "", slim: bool = False, low: bool = False, south: bool = False, region: str | None = None) -> str:
+def _hero(
+    days: list[dict], name: str = "", slim: bool = False, low: bool = False, south: bool = False,
+    region: str | None = None, tz: str = "",
+) -> str:
     """天氣景象橫幅:太陽、雲、雨的動畫畫面。days 是 report.to_json 裡的逐日資料。
 
-    這裡只放每天的資料,畫面由瀏覽器端的 HERO_JS 依「讀者的今天」畫出來;動畫用開源的
-    Anime.js(MIT 授權),載入失敗或讀者關閉動態效果時,仍會顯示靜止的畫面。
+    這裡只放每天的資料,畫面由瀏覽器端的 HERO_JS 依「那個地點的今天」畫出來(tz 是地點的
+    時區,例如 Asia/Taipei);動畫用開源的 Anime.js(MIT 授權),載入失敗或讀者關閉動態效果時,
+    仍會顯示靜止的畫面。
     """
     data = esc(json.dumps(_hero_rows(days), ensure_ascii=False, separators=(",", ":")))
     label = f' data-name="{esc(name)}"' if name else ""
     flags = (" data-slim" if slim else "") + (' data-low="1"' if low else "") + (' data-south="1"' if south else "")
     flags += f' data-region="{esc(region)}"' if region else ""  # 畫哪一區的台灣風景(國外不畫)
+    flags += f' data-tz="{esc(tz)}"' if tz else ""
     return f'<div class="hero" data-days="{data}"{label}{flags}></div>'
 
 
-def _numbers_help() -> str:
-    """時間軸下方的「這些數字怎麼看」:降雨機率、雨量、括號、信心度、風速。"""
+def _numbers_help(key_html: str = "", grid_html: str = "") -> str:
+    """時間軸下方的收合說明:圖例、這些數字怎麼看(降雨機率、雨量、括號、信心度、風速)與模式格點。"""
     rows = "".join(f"<dt>{esc(term)}</dt><dd>{esc(text)}</dd>" for term, text in plain.HOW_TO_READ)
-    return f'<details class="how nums"><summary>這些數字怎麼看</summary><dl>{rows}</dl></details>'
+    return f'<details class="how nums"><summary>圖例與這些數字怎麼看</summary>{key_html}<dl>{rows}</dl>{grid_html}</details>'
 
 
 def _verify_view(result: verify.Verification | None, stored: bool) -> str:
@@ -1244,10 +1298,16 @@ def build_place(
         except (KeyError, TypeError, ValueError):
             checked = None
 
+    total = sum(ens.member_count(s) for s in ens.systems)
+    week = plain.week_summary(forecast, upper_days)
+    week_html = _week_box(
+        asdict(week) if week else None,
+        '<p class="sub">每天的原因和準備建議在「白話總結」分頁;以下為依天氣系統整理的專業摘要。</p>',
+    )
     views = {
         "summary": (
-            '<p class="sub">以下依「主導的天氣系統」把一週分段,用語比較專業;同樣的內容用白話寫在頁面最上方和「白話總結」分頁。</p>'
-            f'<p class="lede">{esc(brief.lede)}</p>' + _summary_view(forecast, brief, comparison)
+            week_html
+            + f'<p class="lede">{esc(brief.lede)}</p>' + _summary_view(forecast, brief, comparison)
         ),
         "daily": _daily_view(forecast, brief, period_list),
         "synoptic": _synoptic_view(forecast, brief, upper_days, signal_list, lat < 0),
@@ -1256,20 +1316,24 @@ def build_place(
         "verify": _verify_view(checked, previous_runs is not None),
         "plain": _plain_view(forecast, upper_days, period_list, lat < 0),
     }
-    total = sum(ens.member_count(s) for s in ens.systems)
-    week = plain.week_summary(forecast, upper_days)
-    block = (
-        _hero([asdict(f) for f in forecast], low=any(r["kind"] == "low" for r in asdict(brief)["roles"]), south=lat < 0,
-              region=briefing.region(lat, lon))
-        + _week_box(asdict(week) if week else None, '<p class="sub">每天的原因和準備建議在下方「白話總結」分頁;想看專業的分析依據,請看其他分頁。</p>')
-        + _ribbon(forecast, brief, period_list)
-        + _numbers_help()
-        + f'<p class="sub">預報取自最接近的模式格點({abs(lat):.2f}°{"N" if lat >= 0 else "S"} {abs(lon):.2f}°{"E" if lon >= 0 else "W"},'
+    # 地點的時區(例如 Asia/Taipei):瀏覽器依這個時區判斷「今天、明天、已過」,國外地點才不會被讀者裝置的日期標錯
+    tz = str(ens.meta.get("timezone") or "")
+    has_periods = bool(period_list and any(c.pop is not None for cells in periods.by_day(period_list).values() for c in cells.values()))
+    grid_note = (
+        f'<p class="sub">預報取自最接近的模式格點({abs(lat):.2f}°{"N" if lat >= 0 else "S"} {abs(lon):.2f}°{"E" if lon >= 0 else "W"},'
         f"格點間距約 25 公里,所以相鄰鄉鎮的結果會很接近),綜合 {total} 個系集成員(同一批模式算了 {total} 次)的結果。</p>"
+    )
+    block = (
+        f'<div class="pbody" data-tz="{esc(tz)}">'
+        + _hero([asdict(f) for f in forecast], low=any(r["kind"] == "low" for r in asdict(brief)["roles"]), south=lat < 0,
+                region=briefing.region(lat, lon), tz=tz)
+        + _ribbon(forecast, brief, period_list)
+        + _numbers_help(_ribbon_key(has_periods), grid_note)
         + '<div class="tabs" role="tablist">'
         + "".join(f'<button role="tab" data-tab="{key}">{title}</button>' for key, title in TABS)
         + "</div>"
         + "".join(f'<section class="view" data-view="{key}">{views[key]}</section>' for key, _ in TABS)
+        + "</div>"
     )
     data = report.to_json(name, ens, forecast, signal_list, comparison, upper_days, period_list)
     data["briefing"] = asdict(brief)
@@ -1283,7 +1347,7 @@ def build_place(
 # --------------------------------------------------------------------------- #
 
 SEARCH_HTML = """<form id="find" role="search"><input id="q" type="search" autocomplete="off"
-placeholder="查其他地點:東港、恆春鎮、東京、New York 或座標 22.37,120.59" aria-label="搜尋地點"><button>查詢</button>
+placeholder="搜尋地點:東港、東京、New York" aria-label="搜尋地點"><button>查詢</button>
 <span id="fmsg"></span><div id="hits"></div></form>"""
 
 RADAR_HTML = """<section class="page" data-page="radar" id="radar"><h1>即時雷達回波</h1>
@@ -1292,7 +1356,7 @@ RADAR_HTML = """<section class="page" data-page="radar" id="radar"><h1>即時雷
 <button data-src="cwa">中央氣象署</button><button id="rplay">暫停</button><span id="rtime"></span></div>
 <div id="map"></div><img id="cwa" alt="中央氣象署雷達合成回波圖">
 <p class="sub legend"><span class="lg" aria-hidden="true"></span>顏色由淺藍、深藍到黃、紅,代表雨由小到大;沒有顏色的地方目前沒有下雨。白色圓點是「地點預報」裡目前選的地點。</p>
-<p class="sub" id="rnote">最近約 2 小時的回波動畫,每 5 分鐘自動更新。雷達只能看出現在雨在哪裡、往哪裡移動;更久之後請看預報。</p>
+<p class="sub" id="rnote">最近約 2 小時的回波動畫(全球合成每 20 分鐘一格),停在這一頁時每 5 分鐘自動更新。雷達只能看出現在雨在哪裡、往哪裡移動;更久之後請看預報。</p>
 <p class="sub">來源:全球合成為 <a href="https://www.rainviewer.com/">RainViewer</a>(彙整各國氣象單位的雷達);
 <a href="https://www.jma.go.jp/bosai/nowc/">日本氣象廳</a>降水即時預報(涵蓋日本周邊,台灣只到東北部外海);
 <a href="https://www.cwa.gov.tw/V8/C/W/OBS_Radar.html">中央氣象署</a>雷達合成回波圖。底圖 © OpenStreetMap。</p></section>"""
@@ -1376,8 +1440,8 @@ ABOUT_HTML = (
     "<li><b>解析度約 25 公里。</b>相鄰鄉鎮的結果會很接近;落山風、山區午後雷陣雨、海陸風這類局部現象,模式解析不出來。</li>"
     "<li><b>氣溫沒有用測站觀測校正。</b>山區與海邊的誤差會比平地大。</li>"
     "<li><b>預設地點大約每 6 小時更新一次。</b>更新由 GitHub 的排程觸發,排程有時會延後甚至跳過,所以網站每小時檢查一次,"
-    "資料超過 3 小時就重算(實際上 GitHub 每 4 到 7 小時才觸發一次)。資料太舊時,右上角會出現「立即重算」,按下去會在你的瀏覽器裡用最新資料重算目前的地點,不必等排程。頁面右上角會寫資料是幾小時前的;超過 9 小時沒更新會出現提醒。開著的頁面每 10 分鐘檢查一次,有新預報會自動重新載入。</li>"
-    "<li><b>「今天、明天」是依你裝置的日期標的。</b>已經過去的日子會變淡。</li>"
+    "資料超過 3 小時就重算(實際上 GitHub 每 4 到 7 小時才觸發一次)。資料太舊時,右上角會出現「立即重算」,按下去會在你的瀏覽器裡用最新資料重算目前的地點,不必等排程。頁面右上角會寫資料是幾小時前的;超過 9 小時沒更新會出現提醒。開著的頁面每 10 分鐘檢查一次,有新預報時下方會出現「載入新預報」的提示,按下去才重新載入,停在原本的位置;分頁放在背景、沒有正在操作時才會自動更新。</li>"
+    "<li><b>「今天、明天」是依那個地點當地的日期標的</b>(國外地點用當地時區,不是你裝置的日期)。已經過去的日子會變淡。</li>"
     "<li><b>用搜尋欄查的地點不會自動更新</b>,每次點開才重新計算,第一次約需 10–20 秒,也沒有預報趨勢與校驗。</li>"
     "</ul></section>"
     "<h2>相關連結</h2><ul>"
@@ -1409,7 +1473,11 @@ HERO_JS = """
 (function(){
 const SCENE={'晴':[1,0,0],'晴時多雲':[1,1,0],'多雲':[0,2,0],'陰':[0,3,0],'晴偶陣雨':[1,1,1],'多雲偶雨':[0,2,1],
  '可能有雨':[0,3,2],'有雨':[0,3,3],'明顯降雨':[0,3,4],'大雨':[0,3,5]};
-const CLOUD='M13 34a8 8 0 0 1-.6-16A11 11 0 0 1 33.5 15 9.5 9.5 0 0 1 35 34z';
+const CLOUDS=[
+ 'M13 34a8 8 0 0 1-.6-16A11 11 0 0 1 33.5 15 9.5 9.5 0 0 1 35 34z',
+ 'M9 34a6.5 6.5 0 0 1 .4-13A9 9 0 0 1 25 14a10.5 10.5 0 0 1 17 5.5A6.5 6.5 0 0 1 41 34z',
+ 'M11 34a7 7 0 0 1 1-14 8.5 8.5 0 0 1 16-2 7.5 7.5 0 0 1 11 4.5A6.5 6.5 0 0 1 38 34z'
+];
 const calm=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
 let live=[];
 function prng(s){return()=>(s=s*16807%2147483647)/2147483647}
@@ -1461,10 +1529,11 @@ function south(){
 function east(){
  let g='<rect class="ls-sea" y="176" width="1200" height="64"/>';
  g+='<g class="ls-go ls-ship"><path class="ls-far" d="M900 176h46l-4 3H904zM908 176v-4h10v4zM922 176v-6h6v6z"/></g>';
- g+=cut('ls-far','M0 178V96Q180 84 380 112T600 150L640 178Z');
- g+=cut('ls-mid','M0 194V60Q150 54 300 88T430 140L470 194Z');
+ g+=cut('ls-far','M0 178V98L140 90L290 108L470 130L585 152L640 178Z');
+ g+=cut('ls-mid','M0 194V62L115 58L245 84L365 116L435 146L470 194Z');
  g+='<path class="ls-road sh" d="M250 159.8L446 163"/><path class="ls-road" d="M250 158L446 161.2"/><path class="ls-tun" d="M300 159.2v-4a5 5 0 0 1 10 0v4zM392 160.7v-4a5 5 0 0 1 10 0v4z"/>';
- g+=cut('ls-near','M0 240V18Q90 14 170 60T262 170L300 240Z');
+ g+=cut('ls-near','M0 240V20L64 28L108 56L154 74L196 122L228 138L268 192L298 240Z');
+ g+='<path class="ls-sh" d="M64 28L108 56L154 74L130 140L72 240H0V20Z"/>';
  g+='<path class="ls-foam" d="M598 179q10-2 20 0t22 0M436 195q12-2 24 0t16 0M262 236q12-3 22 0t20 0"/>';
  for(let i=0;i<7;i++){const x=660+(i*97)%520,y=186+(i*9)%46;g+='<path class="ls-hi ls-swell" d="M'+x+' '+y+'q9-3 18 0t18 0"/>'}
  return g}
@@ -1487,7 +1556,7 @@ window.landPaint=function(box){box=box||document.querySelector('.page.on article
  rise()};
 function iso(d){return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
 function draw(box){let days;try{days=JSON.parse(box.dataset.days)}catch(e){return}
- if(!days.length)return;const today=iso(new Date());
+ if(!days.length)return;const today=window.dayIn?dayIn(zoneOf(box)):iso(new Date());
  const d=days.find(x=>x.day===today)||days.find(x=>x.day>today)||days[0];
  const [sun,cloud,rain]=SCENE[d.sky]||[0,2,0];
  const tone=rain>=2?'wet':cloud>=3?'grey':cloud>=2?'mild':'clear';
@@ -1497,12 +1566,12 @@ function draw(box){let days;try{days=JSON.parse(box.dataset.days)}catch(e){retur
   for(let i=0;i<12;i++)g+='<line x1="0" y1="-44" x2="0" y2="-58" transform="rotate('+i*30+')"/>';
   g+='</g><circle class="disc" r="34"/></g>'}
  const n=[0,3,5,7][cloud];
- for(let i=0;i<n;i++){const sc=2.2+((i*37)%5)*0.55,x=(i*211+90)%1150,y=18+((i*53)%4)*22;
-  g+='<g class="drift" data-i="'+i+'"><path class="cl'+(cloud>=3&&i%2?' dk':'')+'" d="'+CLOUD+'" transform="translate('+x+' '+y+') scale('+sc.toFixed(2)+')"/></g>'}
+ for(let i=0;i<n;i++){const sc=2.0+((i*37)%5)*0.5,x=(i*211+90)%1150,y=14+((i*53)%4)*22;
+  g+='<g class="drift" data-i="'+i+'"><path class="cl'+(cloud>=3&&i%2?' dk':'')+'" d="'+CLOUDS[i%CLOUDS.length]+'" transform="translate('+x+' '+y+') scale('+sc.toFixed(2)+')"/></g>'}
  const slant=Math.min(60,d.wind*1.6),drops=[0,14,26,40,56,72][rain];
  if(drops){g+='<g class="rain">';
-  for(let i=0;i<drops;i++){const x=(i*163+40)%1260-30,y=((i*71)%200)-20,len=16+rain*4;
-   g+='<line class="drop" x1="'+x+'" y1="'+y+'" x2="'+(x-slant*len/60).toFixed(1)+'" y2="'+(y+len)+'"/>'}
+  for(let i=0;i<drops;i++){const far=i%2,x=(i*163+40)%1260-30,y=((i*71)%200)-20,len=(far?11:16)+rain*3;
+   g+='<line class="drop'+(far?' far':'')+'" x1="'+x+'" y1="'+y+'" x2="'+(x-slant*len/60).toFixed(1)+'" y2="'+(y+len)+'"/>'}
   g+='</g>'}
  g+=scape(box.dataset.region)+'</svg>';
  const word=d.day===today?'今天':d.day>today?'接下來':'最近一筆';
@@ -1526,7 +1595,7 @@ window.heroPause=function(){live.forEach(a=>a.pause());live=[]};
 window.heroPaint=function(){live.forEach(a=>a.pause());live=[];
  document.querySelectorAll('.hero').forEach(draw);
  const on=document.querySelector('.page.on article.place.on .hero')||document.querySelector('.page.on[data-page=overview] .hero');if(on)move(on);
- landPaint(on);if(window.hero3d)hero3d()};
+ landPaint(on);if(window.hero3d)hero3d();if(window.i18nApply)i18nApply()};
 window.addEventListener('hashchange',()=>setTimeout(heroPaint,0));
 heroPaint();
 })();
@@ -1786,56 +1855,83 @@ fxRun();
 RADAR_JS = """
 (function(){
 const el=document.getElementById('map'),img=document.getElementById('cwa'),label=document.getElementById('rtime'),
-note=document.getElementById('rnote'),play=document.getElementById('rplay');
+play=document.getElementById('rplay');
 if(!el)return;
-if(!window.L){el.textContent='地圖元件載入失敗';return}
+// 只在打開這一頁時才建地圖、抓資料、播放。RainViewer 免費版每 IP 每分鐘限 100 個請求:用 512 像素圖磚、每 20 分鐘一格、沿用沒變的畫格
 const here=()=>{const s=document.querySelector('article.place.on')||document.querySelector('article.place');return [+s.dataset.lat,+s.dataset.lon]};
-const map=L.map(el,{scrollWheelZoom:false}).setView(here(),7);
-L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:10,attribution:'&copy; OpenStreetMap'}).addTo(map);
-const pin=L.circleMarker(here(),{radius:6,weight:2,color:'#0b0b0b',fillColor:'#fff',fillOpacity:1}).addTo(map);
-// 地圖建立時頁面可能還沒排好版(或這一頁還沒顯示),尺寸一變就重新置中,除非讀者自己拖動過
-let moved=false;map.on('dragstart',()=>{moved=true});
-const center=()=>{map.invalidateSize();map.setView(here(),map.getZoom(),{animate:false});pin.setLatLng(here())};
-window.radarMove=()=>{moved=false;center()};
-window.radarShow=window.radarMove;
-if(window.ResizeObserver)new ResizeObserver(()=>{if(moved)map.invalidateSize();else center()}).observe(el);
-let src='rv',frames=[],layers=[],at=0,running=true,timer=null;
+const shown=()=>!document.hidden&&!!document.querySelector('.page.on[data-page=radar]');
+let map=null,pin=null,moved=false;
+const center=()=>{if(!map)return;map.invalidateSize();map.setView(here(),map.getZoom(),{animate:false});pin.setLatLng(here())};
+function setup(){if(map)return true;if(!window.L){el.textContent='地圖元件載入失敗';return false}
+ map=L.map(el,{scrollWheelZoom:false}).setView(here(),7);
+ L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:10,attribution:'&copy; OpenStreetMap'}).addTo(map);
+ pin=L.circleMarker(here(),{radius:6,weight:2,color:'#0b0b0b',fillColor:'#fff',fillOpacity:1}).addTo(map);
+ map.on('dragstart',()=>{moved=true});
+ if(window.ResizeObserver)new ResizeObserver(()=>{if(moved)map.invalidateSize();else center()}).observe(el);
+ return true}
+let src='rv',frames=[],layers=[],pool=new Map(),at=0,running=true,timer=null,loadedAt=0,loadedSrc='',gen=0;
 const sources={
  rv:async()=>{const d=await(await fetch('https://api.rainviewer.com/public/weather-maps.json')).json();
-  return d.radar.past.map(f=>({t:f.time*1000,url:d.host+f.path+'/256/{z}/{x}/{y}/2/1_1.png',opt:{maxNativeZoom:7}}))},
+  const past=d.radar.past,last=past.length-1;
+  return past.filter((f,i)=>i===last||f.time%1200===0).map(f=>({t:f.time*1000,url:d.host+f.path+'/512/{z}/{x}/{y}/2/1_1.png',
+   opt:{tileSize:512,zoomOffset:-1,minZoom:1,maxNativeZoom:8}}))},
  jma:async()=>{const d=await(await fetch('https://www.jma.go.jp/bosai/jmatile/data/nowc/targetTimes_N1.json')).json();
   const ts=s=>Date.UTC(+s.slice(0,4),+s.slice(4,6)-1,+s.slice(6,8),+s.slice(8,10),+s.slice(10,12));
   return d.filter((f,i)=>i%2===0).slice(0,13).reverse().map(f=>({t:ts(f.validtime),
    url:'https://www.jma.go.jp/bosai/jmatile/data/nowc/'+f.basetime+'/none/'+f.validtime+'/surf/hrpns/{z}/{x}/{y}.png',
    opt:{minNativeZoom:4,maxNativeZoom:10}}))}};
 function draw(){layers.forEach((l,i)=>l.setOpacity(i===at?0.7:0));
- if(frames[at])label.textContent='雷達時間 '+new Date(frames[at].t).toLocaleString('zh-TW',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false})}
-function tick(){if(!frames.length)return;at=(at+1)%frames.length;draw();
- timer=setTimeout(tick,at===frames.length-1?1800:450)}
+ if(frames[at]){label.textContent='雷達時間 '+new Date(frames[at].t).toLocaleString('zh-TW',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false});if(window.i18nApply)i18nApply()}}
+function tick(){timer=null;if(!frames.length||!running||!shown())return;at=(at+1)%frames.length;draw();
+ timer=setTimeout(tick,at===frames.length-1?1800:600)}
 function stop(){clearTimeout(timer);timer=null}
-async function load(){stop();layers.forEach(l=>map.removeLayer(l));layers=[];frames=[];
+function clear(){pool.forEach(l=>map&&map.removeLayer(l));pool=new Map();layers=[];frames=[]}
+async function load(){stop();const my=++gen;
+ if(src!==loadedSrc)clear();
+ loadedSrc=src;loadedAt=Date.now();
  if(src==='cwa'){el.style.display='none';img.style.display='block';play.style.display='none';
   img.src='https://www.cwa.gov.tw/Data/radar/CV1_3600.png?t='+Math.floor(Date.now()/3e5);label.textContent='';return}
+ if(!setup())return;
  el.style.display='';img.style.display='none';play.style.display='';map.invalidateSize();
- try{frames=await sources[src]()}catch(e){label.textContent='雷達資料暫時無法取得';return}
- layers=frames.map(f=>L.tileLayer(f.url,Object.assign({opacity:0,maxZoom:10,zIndex:5},f.opt)).addTo(map));
- at=frames.length-1;draw();if(running)timer=setTimeout(tick,1800)}
+ let next;try{next=await sources[src]()}catch(e){if(my===gen){label.textContent='雷達資料暫時無法取得';loadedAt=0}return}
+ if(my!==gen)return;
+ const keep=new Map();
+ layers=next.map(f=>{const l=pool.get(f.url)||L.tileLayer(f.url,Object.assign({opacity:0,maxZoom:10,zIndex:5,updateWhenIdle:true,updateWhenZooming:false},f.opt)).addTo(map);
+  keep.set(f.url,l);return l});
+ pool.forEach((l,u)=>{if(!keep.has(u))map.removeLayer(l)});pool=keep;frames=next;
+ at=frames.length-1;draw();if(running&&shown())timer=setTimeout(tick,1800)}
+window.radarShow=function(){const ok=setup();moved=false;center();
+ if(Date.now()-loadedAt>3e5||loadedSrc!==src){if(ok||src==='cwa')load()}
+ else if(running&&!timer&&frames.length)timer=setTimeout(tick,600)};
+window.radarMove=()=>{moved=false;center()};
 img.onerror=()=>{img.style.display='none';label.textContent='無法直接載入中央氣象署的圖,請點下方連結到官網查看'};
 document.querySelectorAll('#radar button[data-src]').forEach(b=>b.addEventListener('click',()=>{src=b.dataset.src;
  document.querySelectorAll('#radar button[data-src]').forEach(x=>x.setAttribute('aria-pressed',x===b));load()}));
 play.addEventListener('click',()=>{running=!running;play.textContent=running?'暫停':'播放';stop();if(running)tick()});
-load();setInterval(load,3e5);
+addEventListener('hashchange',()=>{if(!shown())stop()});
+document.addEventListener('visibilitychange',()=>{if(document.hidden)stop();else if(shown())radarShow()});
+setInterval(()=>{if(shown())load()},3e5);
+if(shown())radarShow();
 })();
 """
 
 
-def _glance(names: list[str], by_place: dict[str, dict[str, dict]], index: dict[str, int]) -> str:
-    """總覽的主角:各地點一週的天氣一覽表,一列一個地點、一欄一天,像地點預報的時間軸一樣簡潔。"""
+def _glance(
+    names: list[str], by_place: dict[str, dict[str, dict]], index: dict[str, int], zones: dict[str, str] | None = None
+) -> str:
+    """總覽的主角:各地點一週的天氣一覽表,一列一個地點、一欄一天,像地點預報的時間軸一樣簡潔。
+
+    zones 是 {地名: 時區};每一列依自己的時區標「今天、已過」。欄位標題只有在所有地點同一個
+    時區時才跟著那個時區,混了國外地點時改用讀者裝置的日期。
+    """
+    zones = zones or {}
     days = sorted({day for n in names for day in by_place[n]})
     head = "<th>地點</th>" + "".join(
         f'<th data-day="{day}" data-rel>{int(day[5:7])}/{int(day[8:10])}<span>{"一二三四五六日"[datetime.fromisoformat(day).weekday()]}</span></th>'
         for day in days
     )
+    shared = {zones.get(n, "") for n in names}
+    table_tz = f' data-tz="{esc(shared.pop())}"' if len(shared) == 1 and "" not in shared else ""
     body = ""
     for i, n in enumerate(names):
         cells = ""
@@ -1851,10 +1947,11 @@ def _glance(names: list[str], by_place: dict[str, dict[str, dict]], index: dict[
                 f'<span class="tt"><b>{hi:.0f}°</b> / {lo:.0f}°</span>'
                 f'<span class="pb" aria-hidden="true"><i style="width:{pop * 100:.0f}%"></i></span><small>降雨 {pop:.0%}</small></td>'
             )
-        body += f'<tr data-place="{esc(n)}"><th><a href="#/place/{index[n]}/summary">{esc(n)}</a></th>{cells}</tr>'
+        row_tz = f' data-tz="{esc(zones[n])}"' if zones.get(n) else ""
+        body += f'<tr data-place="{esc(n)}"{row_tz}><th><a href="#/place/{index[n]}/summary">{esc(n)}</a></th>{cells}</tr>'
     return (
         '<p class="swipe">表格可以左右滑動,看後面幾天。</p>'
-        f'<div class="scroll"><table class="glance"><caption>每格是天氣、最高 / 最低氣溫(°C)與降雨機率,綠色橫條越長越容易下雨。'
+        f'<div class="scroll"><table class="glance"{table_tz}><caption>每格是天氣、最高 / 最低氣溫(°C)與降雨機率,綠色橫條越長越容易下雨。'
         "點地名看那個地點的完整預報;滑鼠移到格子上可以看信心度。</caption>"
         f"<thead><tr>{head}</tr></thead><tbody>{body}</tbody></table></div>"
     )
@@ -1880,6 +1977,11 @@ def _region_of(payload: dict) -> str | None:
     if loc.get("latitude") is None or loc.get("longitude") is None:
         return None
     return briefing.region(loc["latitude"], loc["longitude"])
+
+
+def _tz_of(payload: dict) -> str:
+    """地點的時區名稱(例如 Asia/Taipei);舊資料沒有時是空字串,瀏覽器就改用讀者裝置的日期。"""
+    return str((payload.get("location") or {}).get("timezone") or "")
 
 
 def _cross_lede(names: list[str], payloads: dict[str, dict]) -> str:
@@ -1927,13 +2029,14 @@ def _overview_body(names: list[str], payloads: dict[str, dict], index: dict[str,
         if payloads[n].get("plain", {}).get("week")
     )
     first = payloads[names[0]]
+    zones = {n: _tz_of(payloads[n]) for n in names}
     hero = _hero(
         first["days"], names[0], slim=True,
         low=any(r["kind"] == "low" for r in first["briefing"]["roles"]), south=(first["location"].get("latitude") or 0) < 0,
-        region=_region_of(first),
+        region=_region_of(first), tz=zones[names[0]],
     )
     return (
-        f"{hero}{_glance(names, by_place, index)}"
+        f"{hero}{_glance(names, by_place, index, zones)}"
         f"<h2>注意事項與劇烈天氣</h2>{hazards}"
         "<h2>為什麼:天氣系統怎麼演變</h2>"
         f'<p class="lede" id="ovlede">{esc(_cross_lede(names, payloads))}</p>'
@@ -1950,7 +2053,7 @@ MAX_PRECOMPUTED = 7  # 預設地點不超過這麼多時,先把每一種組合�
 COMPARE_HTML = """<div class="pick" id="pick"><p class="pick-h">比較的地點<small>勾選要放進下面一覽表的地點,也可以加入其他地點一起比較;設定會記在這個瀏覽器裡。</small></p>
 <div id="pickchips" role="group" aria-label="比較的地點"></div>
 <form id="addcmp" role="search"><input id="addq" type="search" autocomplete="off"
-placeholder="加入其他地點一起比較:東港、恆春鎮、東京" aria-label="加入比較的地點"><button>加入</button>
+placeholder="加入比較:東港、東京" aria-label="加入比較的地點"><button>加入</button>
 <span id="addmsg"></span><div id="addhits"></div></form></div>"""
 
 
@@ -1971,6 +2074,7 @@ def _overview(names: list[str], payloads: dict[str, dict] | None) -> str:
             "low": any(r["kind"] == "low" for r in payloads[n]["briefing"]["roles"]),
             "south": (payloads[n]["location"].get("latitude") or 0) < 0,
             "region": _region_of(payloads[n]),
+            "tz": _tz_of(payloads[n]),
         }
         for n in names
     }
@@ -2015,19 +2119,22 @@ def build_page(sections: list[tuple], generated: datetime, failed: list[str], pa
         '<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>'
         f'<link rel="stylesheet" href="{FONTS}">'
         + (f'<link rel="stylesheet" href="{leaflet}.css">' if radar else "")
-        + f"<style>{CSS}</style><script>document.documentElement.classList.add('js')</script></head><body>{ICON_SPRITE}"
+        + f"<style>{CSS}{i18n.LANG_CSS}</style><script>document.documentElement.classList.add('js')</script></head><body>{ICON_SPRITE}"
         f'<header class="top"><div class="in"><a class="brand" href="#/overview">一週天氣預報</a><nav class="nav" aria-label="主要頁面">{nav}</nav>'
         f'<p class="sub" id="fresh" data-generated="{iso}">更新於 {stamp}</p>'
-        '<button id="fxtoggle" type="button" hidden aria-pressed="true">背景動畫:開</button></div></header><main>'
+        f'<button id="fxtoggle" type="button" hidden aria-pressed="true">背景動畫:開</button>{i18n.LANG_HTML}</div></header><main>{i18n.LANG_NOTE_HTML}'
         f'<section class="page on" data-page="overview">{_overview(names, payloads)}{missing}</section>'
-        f'<section class="page" data-page="place"><div id="places" role="tablist" aria-label="地點">{chips}</div>{SEARCH_HTML}{places}</section>'
+        f'<section class="page" data-page="place"><div class="placebar"><div id="places" role="tablist" aria-label="地點">{chips}</div>{SEARCH_HTML}</div>{places}</section>'
         f'{RADAR_HTML if radar else ""}{ABOUT_HTML}'
         "<footer>資料來自 Open-Meteo(ECMWF、AIFS、GEFS 系集)。數值是系集中位數;影響系統、信心度與高空研判是程式依經驗法則做的推論,"
         "不是官方預報。颱風與災害性天氣請以中央氣象署為準。</footer>"
         '</main><div id="tip"></div>'
+        '<div id="newer" role="status" hidden><span></span><button type="button" class="go">載入新預報</button>'
+        '<button type="button" class="later">稍後</button></div>'
         + (f'<script src="{leaflet}.js"></script>' if radar else "")
         + f'<script src="{ANIME_URL}"></script>'
         + f"<script>{script}{RADAR_JS if radar else ''}{HERO_JS}{FX_JS}</script>"
+        + f"<script>{i18n.I18N_JS}</script>"
         + '<script type="module">' + HERO3D_JS.replace("__THREE_URL__", THREE_URL) + "</script></body></html>"
     )
 
