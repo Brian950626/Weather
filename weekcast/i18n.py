@@ -25,7 +25,7 @@ LANG_CSS = """
 #lang button[aria-pressed=true]{background:var(--ink);color:var(--sheet);font-weight:600}
 #langnote{margin:0 0 12px;padding:6px 12px;border-left:3px solid var(--cold);background:var(--sheet);border-radius:4px;font-size:13px;max-width:none}
 html:not([lang="zh-Hant"]) .pcol em{width:auto;font-size:9.5px}
-@media (max-width:760px){#lang{margin-left:auto}}
+@media (max-width:760px){.brand{order:-2}#lang{order:-1;margin-left:auto;align-self:center}}
 """
 
 # 完整對應表:key 為原始繁體中文,[英文, 日文]
