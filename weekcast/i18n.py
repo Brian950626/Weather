@@ -230,7 +230,7 @@ EXACT: dict[str, list[str]] = {
     "雪梨": ["Sydney", "シドニー"],
 }
 
-# 綜觀系統用語(對應 plain.SYSTEMS 的所有 18 個系統,可自動組合「→」與「、」)
+# 綜觀系統用語(對應 plain.SYSTEMS 的所有系統,可自動組合「→」與「、」)
 SYSTEMS: dict[str, list[str]] = {
     "副熱帶高壓籠罩": ["Subtropical high", "亜熱帯高気圧に覆われる"],
     "高壓脊籠罩": ["Upper ridge", "高気圧の尾根に覆われる"],
@@ -250,6 +250,10 @@ SYSTEMS: dict[str, list[str]] = {
     "東北季風減弱、回暖": ["NE monsoon easing, warming", "北東季節風弱まり昇温"],
     "冷空氣減弱、回暖": ["Cold air easing, warming", "寒気弱まり昇温"],
     "鋒面接近": ["Front approaching", "前線接近"],
+    "水氣偏多、有雨": ["Moist, rainy", "水蒸気が多く雨"],
+    "高壓脊建立": ["Ridge building", "高気圧の尾根が張り出す"],
+    "天氣穩定": ["Settled", "安定"],
+    "沒有明顯天氣系統,局部短暫雨": ["No clear system, local showers", "目立ったシステムなし、局地的に一時雨"],
 }
 
 

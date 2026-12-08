@@ -2141,6 +2141,18 @@ class I18nTest(unittest.TestCase):
         self.assertGreater(len(advice), 10)
         self.assertEqual([a for a in advice if a not in i18n_text.ADVICE], [])
 
+    def test_every_day_role_name_has_plain_words_and_translations(self):
+        import inspect
+        import re
+
+        from weekcast import briefing, i18n, plain
+
+        lines = [l for l in inspect.getsource(briefing.day_roles).splitlines() if re.search(r"role = \(|_name = |surge = |south = |DayRole\(", l)]
+        names = {n for l in lines for n in re.findall(r'"([^"{}]*[\u4e00-\u9fff][^"{}]*)"', l)}
+        self.assertGreater(len(names), 15)
+        self.assertEqual(sorted(n for n in names if n not in plain.SYSTEMS), [])
+        self.assertEqual(sorted(n for n in names if n not in i18n.SYSTEMS), [])
+
     def test_system_words_handles_names_containing_a_comma(self):
         from weekcast import plain
 

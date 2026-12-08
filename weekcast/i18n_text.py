@@ -617,6 +617,10 @@ SAY: dict[str, list[str]] = {
     "東北風減弱,氣溫回升": ["northeasterlies ease, warming up", "北東の風が弱まり気温が上がる"],
     "冷空氣減弱,氣溫回升": ["cold air eases, warming up", "寒気が弱まり気温が上がる"],
     "冷暖空氣的交界靠近,有雨,隔天轉涼": ["a front approaches with rain, cooler the next day", "前線が近づいて雨、翌日は涼しく"],
+    "空氣潮濕,容易下雨": ["moist air, rain likely", "空気が湿っていて雨が降りやすい"],
+    "高壓逐漸增強,天氣轉穩定": ["high pressure building, turning settled", "高気圧が強まり、天気は安定に向かう"],
+    "沒有明顯的天氣系統,天氣穩定": ["no clear weather system, settled", "目立った気象システムはなく安定"],
+    "沒有明顯的天氣系統,局部有短暫陣雨": ["no clear weather system, local brief showers", "目立った気象システムはなく、局地的に一時雨"],
 }
 
 NOTE = {
