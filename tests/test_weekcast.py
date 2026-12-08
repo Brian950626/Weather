@@ -2101,6 +2101,54 @@ class I18nTest(unittest.TestCase):
         self.assertIn("window.i18nApply=apply", page)
         self.assertIn("localStorage.getItem('lang')", i18n.I18N_JS)
 
+    def test_bundles_are_written_and_not_embedded(self):
+        from weekcast import i18n, site
+
+        with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()):
+            site.main(["台北", "--out", tmp, "--from-file", FIXTURE])
+            page = (Path(tmp) / "index.html").read_text(encoding="utf-8")
+            bundles = {lang: json.loads((Path(tmp) / f"i18n-{lang}.json").read_text(encoding="utf-8")) for lang in ("en", "ja")}
+        for lang, data in bundles.items():
+            self.assertEqual(set(data), {"fx", "sys", "say", "adv", "t", "wk", "note"})
+            self.assertEqual(len(data["wk"]), 7)
+            self.assertEqual(data["fx"]["台北"], "Taipei" if lang == "en" else "台北")
+        # 對照表只在切換語言時才下載,不放進網頁;網址帶版本,內容改了就不會拿到舊快取
+        self.assertNotIn("Subtropical high", page)
+        self.assertIn(i18n.VERSION, page)
+
+    def test_every_entry_has_english_and_japanese(self):
+        from weekcast import i18n, i18n_text
+
+        for table in (i18n.EXACT, i18n.SYSTEMS, i18n_text.FIXED, i18n_text.MESSAGES, i18n_text.ADVICE, i18n_text.SAY):
+            for key, value in table.items():
+                self.assertEqual(len(value), 2, key)
+                self.assertTrue(all(isinstance(v, str) and v for v in value), key)
+        for key, value in i18n_text.TEMPLATES.items():
+            for item in value.values() if isinstance(value, dict) else [value]:
+                self.assertEqual(len(item), 2, key)
+
+    def test_fixed_text_covers_glossaries_advice_and_plain_phrases(self):
+        import inspect
+        import re
+
+        from weekcast import i18n, i18n_text, plain, site
+
+        fixed = {**i18n.EXACT, **i18n_text.FIXED}
+        chinese = [cell for row in plain.GLOSSARY + plain.HOW_TO_READ + site.GLOSSARY for cell in row if re.search("[\u4e00-\u9fff]", cell)]
+        self.assertEqual([cell for cell in chinese if cell not in fixed], [])
+        self.assertEqual([p for p in plain.SYSTEMS.values() if p not in i18n_text.SAY], [])
+        advice = re.findall(r'out\.append\("([^"]+)"\)', inspect.getsource(plain._advice))
+        self.assertGreater(len(advice), 10)
+        self.assertEqual([a for a in advice if a not in i18n_text.ADVICE], [])
+
+    def test_system_words_handles_names_containing_a_comma(self):
+        from weekcast import plain
+
+        self.assertEqual(
+            plain.system_words("鋒面通過、東北季風減弱、回暖"),
+            "冷暖空氣的交界通過,有雨、之後轉涼;東北風減弱,氣溫回升",
+        )
+
     def test_all_synoptic_systems_have_en_and_ja_translations(self):
         from weekcast import i18n, plain
 

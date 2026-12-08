@@ -1,6 +1,6 @@
 """產生靜態預報網頁:python -m weekcast.site --out _site 台北 台中 高雄
 
-輸出 index.html、data.json(同一份資料的機器可讀版本)與 weekcast.zip(讓搜尋功能在
+輸出 index.html、data.json(同一份資料的機器可讀版本)、i18n-en.json 與 i18n-ja.json(英文、日文的對照表)與 weekcast.zip(讓搜尋功能在
 瀏覽器裡執行同一份分析程式)。由 .github/workflows/pages.yml 定時執行並發布到
 GitHub Pages。
 
@@ -2211,6 +2211,7 @@ def main(argv: list[str] | None = None) -> int:
     args.out.mkdir(parents=True, exist_ok=True)
     (args.out / "index.html").write_text(build_page(sections, now, failed, data), encoding="utf-8")
     write_engine(args.out / "weekcast.zip")
+    i18n.write_bundles(args.out)
     (args.out / "data.json").write_text(
         json.dumps({"generated": now.isoformat(), "places": data, "runs": runs}, ensure_ascii=False), encoding="utf-8"
     )

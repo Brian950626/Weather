@@ -81,7 +81,17 @@ def system_words(headline: str) -> str:
     """把「高空槽接近 → 鋒面通過、東北季風增強」這類標題逐段翻成白話。"""
     steps = []
     for step in headline.split("→"):
-        words = [SYSTEMS.get(part.strip(), part.strip()) for part in step.split("、")]
+        parts, words = [p.strip() for p in step.split("、")], []
+        i = 0
+        while i < len(parts):
+            # 「東北季風減弱、回暖」這類名稱本身含頓號,先試兩段合起來
+            pair = "、".join(parts[i:i + 2])
+            if i + 1 < len(parts) and pair in SYSTEMS:
+                words.append(SYSTEMS[pair])
+                i += 2
+            else:
+                words.append(SYSTEMS.get(parts[i], parts[i]))
+                i += 1
         steps.append(";".join(words))
     return ",接著".join(steps)
 
