@@ -1,13 +1,24 @@
 """網站多語系支援(繁體中文 / English / 日本語)。
 
-採「方案 A」設計:不改動底層氣象分析模組,HTML 預設仍輸出完整繁體中文(兼顧無 JS 與既有測試),
-在頁首提供語言切換鈕(繁中 / EN / 日本語),於瀏覽器端即時切換介面、時間軸、一覽表、橫幅、
-雷達、表頭、常見台灣地名與所有綜觀系統用語,並保留原始中文文字以便隨時無損切回。
+HTML 一律輸出繁體中文(沒有 JavaScript 也能看)。頁首有語言切換鈕,選英文或日文時,瀏覽器才去載入
+i18n-en.json 或 i18n-ja.json(建置時由 write_bundles 寫出),所以平常打開網頁不必多下載對照表。
+
+翻譯分三種:
+- 固定文字(介面、說明頁、圖例、表頭):整段文字查表。
+- 程式產生的短句(表格的數字欄、雨量、信心度的理由、各模式的判斷、滑鼠說明):依樣板比對,
+  數字與日期照填,詞彙查表。天氣系統名稱要整串都認得才翻,不會出現中英夾雜的半句。
+- 之後才加進頁面的內容(搜尋、重算、比較表、更新提示):用 MutationObserver 接著翻。
+較長的推論段落仍是中文,頁面上的提示會寫明。
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
+from pathlib import Path
+
+from . import cities
+from . import i18n_text as text
 
 LANG_HTML = (
     '<div id="lang" role="group" aria-label="語言 / Language / 言語">'
@@ -161,7 +172,7 @@ EXACT: dict[str, list[str]] = {
         "今後1〜3時間の雨は、数値予報よりリアルタイムのレーダーが正確です。",
     ],
     "全球合成": ["Global (RainViewer)", "世界合成 (RainViewer)"],
-    "日本氣象廳": ["JMA Nowcast", "気象庁ナウキャスト"],
+    "日本氣象廳": ["JMA", "気象庁"],
     "中央氣象署": ["CWA Taiwan", "台湾中央気象署"],
     "暫停": ["Pause", "一時停止"],
     "播放": ["Play", "再生"],
@@ -182,6 +193,16 @@ EXACT: dict[str, list[str]] = {
     ],
     # 預設與常見地名
     "枋寮": ["Fangliao", "枋寮"],
+    "日月潭": ["Sun Moon Lake", "日月潭"],
+    "東港": ["Donggang", "東港"],
+    "恆春": ["Hengchun", "恆春"],
+    "墾丁": ["Kenting", "墾丁"],
+    "阿里山": ["Alishan", "阿里山"],
+    "合歡山": ["Hehuanshan", "合歓山"],
+    "玉山": ["Yushan", "玉山"],
+    "綠島": ["Green Island", "緑島"],
+    "蘭嶼": ["Orchid Island", "蘭嶼"],
+    "小琉球": ["Xiaoliuqiu", "小琉球"],
     "台北": ["Taipei", "台北"],
     "台中": ["Taichung", "台中"],
     "高雄": ["Kaohsiung", "高雄"],
@@ -231,125 +252,269 @@ SYSTEMS: dict[str, list[str]] = {
     "鋒面接近": ["Front approaching", "前線接近"],
 }
 
-I18N_JS = (
-    r"""
+
+LANGS = ("en", "ja")
+
+
+def places() -> dict[str, list[str]]:
+    """內建的國外城市名:英文用英文名;日文在日本的城市用漢字,其他用英文名。"""
+    return {zh: [en, zh if country == "日本" else en] for zh, en, country, *_ in cities.CITIES}
+
+
+def bundle(lang: str) -> dict:
+    """某一種語言的完整對照表(瀏覽器切換語言時才載入)。"""
+    i = LANGS.index(lang)
+    pick = lambda table: {k: v[i] for k, v in table.items()}
+    templates = {
+        k: (v[i] if isinstance(v, list) else pick(v)) for k, v in text.TEMPLATES.items()
+    }
+    return {
+        "fx": {**pick(places()), **pick(text.FIXED), **pick(text.MESSAGES), **pick(EXACT)},
+        "sys": pick(SYSTEMS),
+        "say": pick(text.SAY),
+        "adv": pick(text.ADVICE),
+        "t": templates,
+        "wk": text.WEEKDAYS[lang],
+        "note": text.NOTE[lang],
+    }
+
+
+def _dump(lang: str) -> str:
+    return json.dumps(bundle(lang), ensure_ascii=False, separators=(",", ":"))
+
+
+# 對照表的版本:內容一改,網址就跟著變,瀏覽器不會拿到舊的快取
+VERSION = hashlib.sha1("".join(_dump(lang) for lang in LANGS).encode()).hexdigest()[:10]
+
+
+def write_bundles(out: Path) -> list[Path]:
+    """寫出 i18n-en.json 與 i18n-ja.json(和 index.html 放在同一個資料夾)。"""
+    paths = []
+    for lang in LANGS:
+        path = Path(out) / f"i18n-{lang}.json"
+        path.write_text(_dump(lang), encoding="utf-8")
+        paths.append(path)
+    return paths
+
+
+I18N_JS = r"""
 (function(){
-const EX=__EXACT__,SYS=__SYSTEMS__;
-const WK={en:['Mon','Tue','Wed','Thu','Fri','Sat','Sun'],ja:['月','火','水','木','金','土','日']};
-const WZ='一二三四五六日',ORD='一二三四五六七八九';
-const CONF={en:{'高':'High','中高':'Med-High','中':'Medium','中低':'Med-Low','低':'Low'},
- ja:{'高':'高','中高':'やや高','中':'中','中低':'やや低','低':'低'}};
-const PH={
- q:{zh:'搜尋地點:東港、東京、New York',en:'Search: Taipei, Tokyo, NYC',ja:'地点検索：台北・東京・NYC'},
- addq:{zh:'加入比較:東港、東京',en:'Add place: Tokyo, Tainan',ja:'比較に追加：東京・台南'}
-};
-const NOTE={
- en:'Interface, timeline, tables, and weather system terms are shown in English; detailed narrative analysis remains in Traditional Chinese.',
- ja:'UI・タイムライン・一覧表・主な気象用語を日本語で表示しています（詳細な文章解説は繁体字中国語のままです）。'
-};
+const VER='__VER__';
 const btns=[...document.querySelectorAll('#lang button[data-lang]')];
 const note=document.getElementById('langnote');
-const orig=new WeakMap();
-let lang='zh';
+const HAN=/[㐀-鿿]/,WZ='一二三四五六日',ORD='一二三四五六七八九';
+const ATTRS=['data-tip','aria-label','title','placeholder','alt'];
+const SKIP={SCRIPT:1,STYLE:1,TITLE:1,TEXTAREA:1};
+const tn=new WeakMap(),an=new WeakMap(),cache={};
+let lang='zh',L=null,obs=null,tsrc=null,tout=null;
 try{const s=localStorage.getItem('lang');if(s==='en'||s==='ja')lang=s}catch(e){}
-const idx=()=>lang==='en'?0:1;
-function trExact(t){const v=EX[t];return v?v[idx()]:null}
-function trSys(t){
- if(!t)return null;
- if(SYS[t])return SYS[t][idx()];
- if(t.includes('→')||t.includes('、')){
-  let hit=false;
-  const out=t.split('→').map(seg=>{
-   const s=seg.trim();
-   if(SYS[s]){hit=true;return SYS[s][idx()]}
-   return s.split('、').map(p=>{const k=p.trim();if(SYS[k]){hit=true;return SYS[k][idx()]}return p}).join(lang==='en'?', ':'・');
-  }).join(' → ');
-  if(hit)return out;
- }
- return null;
-}
-function trDynamic(raw){
- const t=raw.trim();if(!t)return null;
- let r=trExact(t)||trSys(t);if(r)return r;
- let m;
- if((m=t.match(/^全天降雨\s*(\d+%)$/))){return (lang==='en'?'Rain ':'降水 ')+m[1]}
- if((m=t.match(/^降雨機率\s*(\d+%)$/))){return (lang==='en'?'Rain ':'降水確率 ')+m[1]}
- if((m=t.match(/^降雨\s*(\d+%)$/))){return (lang==='en'?'Rain ':'降水 ')+m[1]}
- if((m=t.match(/^信心度(中高|中低|高|中|低)$/))){return (lang==='en'?'Conf: ':'信頼度 ')+CONF[lang][m[1]]}
- if((m=t.match(/^時段([一二三四五六七八九])(?:\s+(.*))?$/))){
-  const n=ORD.indexOf(m[1])+1,rest=m[2]?' '+trDateSpan(m[2]):'';
-  return (lang==='en'?'Period ':'期間 ')+n+rest;
- }
- if((m=t.match(/^(.*?)\s*·\s*(今天|明天|接下來|最近一筆)\s+(\d+\/\d+)$/))){
-  const who=trExact(m[1])||m[1],w=trExact(m[2])||m[2];
-  return who+' · '+w+' '+m[3];
- }
- if((m=t.match(/^(今天|明天|接下來|最近一筆)\s+(\d+\/\d+)$/))){
-  return (trExact(m[1])||m[1])+' '+m[2];
- }
- if((m=t.match(/^背景動畫:(開|關)$/))){
-  return lang==='en'?'3D Sky: '+(m[1]==='開'?'On':'Off'):'背景アニメ:'+(m[1]==='開'?'オン':'オフ');
- }
- if((m=t.match(/^雷達時間\s+(.*)$/))){return (lang==='en'?'Radar ':'レーダー時刻 ')+m[1]}
- if((m=t.match(/^有新的預報\(更新於\s+(.*)\)$/))){return lang==='en'?'New forecast available ('+m[1]+')':'新しい予報があります（'+m[1]+'）'}
- if((m=t.match(/^更新於\s+([^(]+)\(([^)]+)\)(.*)$/))){
-  const ago=m[2]==='不到 1 小時前'?(lang==='en'?'<1h ago':'1時間以内'):m[2].replace(/^約\s*(\d+)\s*小時前$/,lang==='en'?'~$1h ago':'約$1時間前');
-  const tail=m[3].replace(/,上次檢查\s*/g,lang==='en'?', checked ':', 確認 ');
-  return (lang==='en'?'Updated ':'更新 ')+m[1]+' ('+ago+')'+tail;
- }
- if((m=t.match(/^(\d+)\(陣風\s*(\d+)\)$/))){return m[1]+(lang==='en'?' (gust ':' (突風 ')+m[2]+')'}
- if((m=t.match(/^(中高|中低|高|中|低)\((\d+)\)$/))){return CONF[lang][m[1]]+' ('+m[2]+')'}
- if((m=t.match(/^(\d+\/\d+)\(([一二三四五六日])\)$/))){
-  const w=WK[lang][WZ.indexOf(m[2])];return m[1]+' ('+w+')';
- }
- return null;
-}
-function trDateSpan(s){
- return s.replace(/(\d+\/\d+)\(([一二三四五六日])\)/g,(_,d,w)=>d+'('+WK[lang][WZ.indexOf(w)]+')');
-}
-function walkText(root){
- const tw=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);let n;
- while((n=tw.nextNode())){
-  const p=n.parentElement;
-  if(!p||p.tagName==='SCRIPT'||p.tagName==='STYLE'||p.closest('#lang'))continue;
-  if(!orig.has(n))orig.set(n,n.nodeValue);
-  const src=orig.get(n);
-  if(lang==='zh'){if(n.nodeValue!==src)n.nodeValue=src;continue}
-  // 星期單字(位在日期欄位 <b>11/14<span>六</span></b> 或 <th data-day><span>六</span></th>)
-  const trimmed=src.trim();
-  if(trimmed.length===1&&WZ.includes(trimmed)&&p.tagName==='SPAN'&&p.parentElement&&(p.parentElement.hasAttribute('data-rel')||p.parentElement.hasAttribute('data-day'))){
-   n.nodeValue=WK[lang][WZ.indexOf(trimmed)];continue;
-  }
-  const lead=src.match(/^\s*/)[0],trail=src.match(/\s*$/)[0];
-  const out=trDynamic(trimmed);
-  if(out!==null)n.nodeValue=lead+out+trail;
-  else if(n.nodeValue!==src)n.nodeValue=src;
- }
-}
+// ---- 小工具 ----
+const F=(k,...a)=>L.t[k].replace(/\{(\d)\}/g,(_,i)=>a[i]);
+const X=s=>L.fx[s];
+const cap=s=>lang==='en'&&s?s[0].toUpperCase()+s.slice(1):s;
+const DT=/(\d{1,2}\/\d{1,2})\(([一二三四五六日])\)/g;
+const D=s=>s.replace(DT,(_,d,w)=>F('date',d,L.wk[WZ.indexOf(w)]));
+const DL=s=>D(s).replace(/、/g,L.t.sep);
+const names=s=>s.split('、').map(x=>X(x)||x).join(L.t.sep);
+const DIR='東北|東南|西北|西南|北|東|南|西',CF='中高|中低|高|中|低',DAY='\\d{1,2}\\/\\d{1,2}\\([一二三四五六日]\\)',N='-?[\\d.]+';
+const R=(s,f)=>[new RegExp('^'+s+'$'),f];
+// 天氣系統:整串都認得才翻(「東北季風減弱、回暖」本身含頓號,要先試兩段合起來)
+function sys(t){const out=[];
+ for(const step of t.split('→')){const p=step.trim().split('、'),row=[];
+  for(let i=0;i<p.length;i++){const two=p[i]+'、'+p[i+1];
+   if(i+1<p.length&&L.sys[two]){row.push(L.sys[two]);i++}else if(L.sys[p[i]])row.push(L.sys[p[i]]);else return null}
+  out.push(row.join(L.t.sep))}
+ return out.join(' → ')}
+function say(t){const st=t.split(',接著').map(s=>s.split(';'));
+ if(!st.every(a=>a.every(k=>L.say[k])))return null;
+ return cap(st.map(a=>a.map(k=>L.say[k]).join(L.t.semi)).join(L.t.then))}
+function adv(t){if(!t.endsWith('。'))return null;const p=t.slice(0,-1).split('、');
+ if(!p.every(k=>L.adv[k]))return null;const v=p.map(k=>L.adv[k]);
+ return lang==='en'?cap(v.join(', '))+'.':v.join('。')+'。'}
+// 由前往後一段一段比對,中間用 seps 隔開;有一段認不得就整句不翻
+function seq(s,rules,seps){let out='',rest=s;
+ while(rest){let hit=false;
+  for(const [re,f] of rules){const m=rest.match(re);if(m){const o=f(m);if(o==null)return null;out+=o;rest=rest.slice(m[0].length);hit=true;break}}
+  if(!hit)return null;if(!rest)break;let ok=false;
+  for(const [re,o] of seps){const m=rest.match(re);if(m){out+=typeof o==='function'?o():o;rest=rest.slice(m[0].length);ok=true;break}}
+  if(!ok)return null}
+ return out}
+const S=(s,f)=>[new RegExp('^'+s),f];
+const MODEL=[
+ S('(\\S+?) (偏乾|偏濕),其餘模式一致;採多數意見,但降低信心',m=>F(m[2]==='偏乾'?'mdry':'mwet',names(m[1]))),
+ S('分成兩派\\((\\S+?) 有雨,(\\S+?) 少雨\\),還沒有定論',m=>F('msplit',names(m[1]),names(m[2]))),
+ S('都偏向(有雨|少雨),但機率差距大',m=>L.t[m[1]==='有雨'?'mleanwet':'mleandry']),
+ S('高溫 (\\S+) 最高、(\\S+) 最低,相差 (\\d+)°C',m=>F('mtemp',m[1],m[2],m[3])),
+ S('各模式一致',()=>L.t.magree),S('只有一套模式,無法比較',()=>L.t.mone)];
+const REASON=[
+ S('('+DAY+'):',m=>D(m[1])+L.t.colon),
+ S('成員的高溫分散\\((-?\\d+)–(-?\\d+)°C\\)',m=>F('rspread',m[1],m[2])),
+ S('各模式高溫相差 (\\d+)°C',m=>F('rtgap',m[1])),
+ S('各模式降雨機率相差 (\\d+) 個百分點',m=>F('rpgap',m[1])),
+ S('下不下雨不明確\\(降雨機率 (\\d+)%\\)',m=>F('rpop',m[1])),
+ S('預報時效較遠',()=>L.t.rfar),S('成員集中、各模式一致',()=>L.t.rtight2),S('成員集中',()=>L.t.rtight)];
+const COLUMN=[S('可降水量 (\\d+) mm',m=>F('pwat',m[1])),S('K 指數 (-?\\d+)',m=>F('kidx',m[1])),S('CAPE (\\d+) J/kg',m=>F('cape',m[1]))];
+function reasons(t){const o=seq(t,REASON,[[/^;/,()=>L.t.nsep],[/^、/,()=>L.t.sep],[/^/,'']]);
+ return o&&cap(o.replace(/^(.*?: )([a-z])/,(_,a,b)=>a+(lang==='en'?b.toUpperCase():b)))}
+const SPAN=DAY+'(?:–'+DAY+')?',SPANS=SPAN+'(?:、'+SPAN+')*';
+const LEDE=[
+ S('這一週分成 (\\d+) 段,天氣在 ('+SPANS+') 轉變。',m=>F('lede3',m[1],DL(m[2]))),
+ S('這一週天氣型態變化不大:(.+?)。',m=>{const s=sys(m[1]);return s&&F('ledeflat',s)}),
+ S('要注意 (.+?)。',m=>{const it=[...m[1].matchAll(new RegExp('('+SPANS+') 的([^、]+)','g'))];
+  if(!it.length||it.map(x=>x[0]).join('、')!==m[1]||!it.every(x=>X(x[2])))return null;
+  return F('watch',it.map(x=>F('watchitem',DL(x[1]),lang==='en'?X(x[2]).toLowerCase():X(x[2]))).join(L.t.sep))}),
+ S('最沒把握的是 ('+DAY+')。',m=>F('weakest',D(m[1])))];
+const HL={'降雨機率高':'hlwet','可能有雨':'hlmaybe','大致無雨':'hldry'};
+const dates=s=>!HAN.test(s.replace(DT,'').replace(/、/g,''));
+function area(a){return L.t.area[a]||X(a)||null}
+function island(t){if(!t.endsWith('。'))return null;const out=[];
+ for(const p of t.slice(0,-1).split('。')){let m,o=null;
+  if((m=p.match(/^(.+?) 各地都有雨\((.+)\)$/))){const s=sys(m[2]);if(s)o=F('allwet',DL(m[1]),s)}
+  else if((m=p.match(/^(其餘幾天)?只有部分地區有雨:(.+?)(?:;(.+)大致穩定)?$/))){
+   const parts=m[2].split(',').map(x=>{const k=x.match(/^(\S+) (.+)$/),a=k&&area(k[1]);return a?F('areaw',a,DL(k[2])):null});
+   const dry=m[3]?m[3].split('、').map(area):[];
+   if(!parts.includes(null)&&!dry.includes(null)){const x=parts.join(L.t.semi);
+    o=(m[1]?F('restwet',x):cap(F('somewet',x)))+(m[3]?F('drystill',dry.join(L.t.sep)):'')}}
+  else if((m=p.match(/^(.+?) 各地穩定$/)))o=F('alldry',DL(m[1]));
+  if(o==null)return null;out.push(o)}
+ return out.join(lang==='en'?'. ':'。')+L.t.end}
+const ago=a=>a==='不到 1 小時前'?L.t.lt1h:F('agoh',a.match(/\d+/)[0]);
+const RULES=[
+ R('時段(['+ORD+'])(?:\\s+([\\d/()'+WZ+'–]+))?(?:\\s+(.+))?',m=>{const h=m[3]?sys(m[3]):'';if(h==null)return null;
+  return F('period',ORD.indexOf(m[1])+1)+(m[2]?' '+D(m[2]):'')+(h?' '+h:'')}),
+ R('(.*?)\\s*·\\s*(今天|明天|接下來|最近一筆)\\s+(\\d+\\/\\d+)',m=>(X(m[1])||m[1])+' · '+X(m[2])+' '+m[3]),
+ R('(今天|明天|接下來|最近一筆)\\s+(\\d+\\/\\d+)',m=>X(m[1])+' '+m[2]),
+ R('背景動畫:(開|關)',m=>F('anim',L.t[m[1]==='開'?'on':'off'])),
+ R('背景高度:(.+)',m=>L.t.band[m[1]]?F('alt',L.t.band[m[1]]):null),
+ R('雷達時間\\s+(.*)',m=>F('radar',m[1])),
+ R('有新的預報\\(更新於\\s+(.*)\\)',m=>F('newer',m[1])),
+ R('(?:資料已 (\\d+) 小時沒有更新,內容可能過時。)?更新於 (.+?)\\((不到 1 小時前|約 \\d+ 小時前)\\)(?:,上次檢查 (.+)|(,剛才檢查失敗,稍後再試)|;重算沒有成功:(.*))?',
+  m=>(m[1]?F('stale',m[1]):'')+F('updated',m[2],ago(m[3]))+(m[4]?F('checked',m[4]):m[5]?L.t.checkfail:m[6]!=null?F('renewfail',tr(m[6])||m[6]):'')),
+ R('這個地點剛在你的瀏覽器裡用最新資料重算\\((.+?)\\)。其他地點仍是上面寫的更新時間;預報趨勢與校驗要等網站下次自動更新。',m=>F('renewed',m[1])),
+ R('正在抓取 (.+) 的系集資料並分析。',m=>F('fetching',X(m[1])||m[1])),
+ R('無法取得預報:(.*?)請再點一次這個地點重試。',m=>F('nofetch',X(m[1])||m[1])),
+ R('找不到「(.+)」。臺灣請輸入.*',m=>F('miss',m[1])),
+ R('(.+) 這次沒有加入比較:(.*)',m=>F('cmpmiss',names(m[1]),X(m[2])||m[2])),
+ R('無法加入比較:(.*)',m=>F('cmpfail',X(m[1])||m[1])),
+ R('(?:全天降雨|降雨機率|降雨)\\s*(\\d+%)',m=>F('pop',m[1])),
+ R('信心度('+CF+')',m=>F('confis',X(m[1]))),
+ R('(\\d+)\\(陣風\\s*(\\d+)\\)',m=>F('gust',m[1],m[2])),
+ R('('+CF+')\\((\\d+)\\)',m=>F('confn',X(m[1]),m[2])),
+ R('('+CF+')\\((\\d+)% 的成員\\)',m=>F('share',X(m[1]),m[2])),
+ R('多半沒雨,多則 ([\\d.]+) mm',m=>F('dry',m[1])),
+ R('約 ([\\d.]+) mm,多則 ([\\d.]+)',m=>F('about',m[1],m[2])),
+ R('([AB])\\(主要\\)',m=>F('main',m[1])),
+ R('有雨,雨量約 (\\d+)–(\\d+) mm',m=>F('wetsc',m[1],m[2])),
+ R('高溫只有約 (-?\\d+)°C',m=>F('cool',m[1])),
+ R('高溫約 (-?\\d+)°C',m=>F('warm',m[1])),
+ R('(.+?) 的預報正確',m=>F('right',names(m[1]))),
+ R('(.+)。',m=>{const o=seq(m[1],MODEL,[[/^;/,()=>L.t.nsep]]);return o&&cap(o)+L.t.end}),
+ R('(.+?),高溫 (\\S+?)(?:°C)?、低溫 (\\S+?)(?:°C)?,降雨機率 (\\S+?)%?。',m=>{
+  const w=m[1].split(/轉|、/);if(!w.every(X))return null;
+  return F('stage',w.map(X).join(m[1].includes('轉')?L.t.turn:L.t.sep),m[2],m[3],m[4])}),
+ R('((?:\\S+ \\d+ 個成員、?)+)。每套系集的總權重相同.*',m=>F('mcount',m[1].split('、').map(x=>{const k=x.match(/^(\S+) (\d+)/);return F('members',k[1],k[2])}).join(L.t.sep))),
+ R('模式格點海拔 (\\d+) m。和實際地點的海拔差越多,氣溫的誤差越大。',m=>F('elev',m[1])),
+ R('預報取自最接近的模式格點\\((\\S+ \\S+?),格點間距約 25 公里,所以相鄰鄉鎮的結果會很接近\\),綜合 (\\d+) 個系集成員\\(同一批模式算了 \\d+ 次\\)的結果。',m=>F('grid',m[1],m[2])),
+ R('(.+) 的日平均,系集中位數。',m=>F('dayavg',D(m[1]))),
+ R('(這一週.+)',m=>{const o=seq(m[1],LEDE,[[/^/,'']]);return o&&o.trim()}),
+ R('氣溫:白天高溫 (-?\\d+)–(-?\\d+)°C,最暖 ('+DAY+')、最涼 ('+DAY+');最低溫出現在 ('+DAY+') 約 (-?\\d+)°C。',m=>F('hlt',m[1],m[2],D(m[3]),D(m[4]),D(m[5]),m[6])),
+ R('明顯變化:(.+)\\(與前一天相比\\)。',m=>{const p=m[1].split('、').map(x=>{const k=x.match(new RegExp('^('+DAY+') (降|升) (\\d+)°C$'));return k?F(k[2]==='降'?'hldown':'hlup',D(k[1]),k[3]):null});
+  return p.includes(null)?null:F('hlswing',p.join(L.t.sep))}),
+ R('降雨:(.+)。',m=>{const p=m[1].split(';').map(x=>{const k=x.match(/^(.+) (降雨機率高|可能有雨|大致無雨)$/);return k&&dates(k[1])?F(HL[k[2]],DL(k[1])):null});
+  return p.includes(null)?null:F('hlrain',p.join(L.t.semi))}),
+ R('大雨風險:日雨量達 50 mm 以上的機率 (.+)。',m=>dates(m[1].replace(/\(\d+%\)/g,''))?F('hlheavy',DL(m[1])):null),
+ R('強風:(.+) 風勢較大。',m=>dates(m[1])?F('hlwind',DL(m[1])):null),
+ // 綜觀分析的表格與現況
+ R('('+DIR+') (\\d+)',m=>L.t.dir[m[1]]+' '+m[2]),
+ R('('+DIR+')→('+DIR+') (\\d+)',m=>L.t.dir[m[1]]+'→'+L.t.dir[m[2]]+' '+m[3]),
+ R('無\\((\\d+)\\)',m=>F('jetnone',m[1])),
+ R('上空 (\\d+)',m=>F('jetover',m[1])),
+ R('(北|南) (\\d+)°(\\+?) (\\d+)',m=>L.t.dir[m[1]]+' '+m[2]+'°'+m[3]+' '+m[4]),
+ R('(槽線過境|脊線上|槽前|槽後|平直|型態不明)',m=>L.t.regime[m[1]]),
+ R('(槽前|槽後)\\(槽在(西|東) (\\d+)°\\)',m=>F('trough',L.t.regime[m[1]],L.t.dir[m[2]],m[3])),
+ R('(\\d+) 副高',m=>F('sth',m[1])),
+ R('(-?\\d+)°C (\\d+)% ('+DIR+') (\\d+)',m=>m[1]+'°C '+m[2]+'% '+L.t.dir[m[3]]+' '+m[4]),
+ R('海平面氣壓 (\\d+) hPa',m=>F('slp',m[1])),
+ R('('+DIR+')風 (\\d+) m/s(?:,(-?\\d+)°C)?',m=>F('wind',L.t.dir[m[1]],m[2])+(m[3]?F('tdeg',m[3]):'')),
+ R('(-?\\d+)°C、濕度 (\\d+)%(?:、('+DIR+')風 (\\d+) m/s)?',m=>F('trh',m[1],m[2])+(m[3]?L.t.sep+F('wind',L.t.dir[m[3]],m[4]):'')),
+ R('濕度 (\\d+)%',m=>F('rh',m[1])),
+ R('(槽線過境|脊線上|槽前|槽後|平直|型態不明),高度 (\\d+) m',m=>F('z',L.t.regime[m[1]],m[2])),
+ R('噴流軸在(?:(測站上空)|北方 (\\d+)°|南方 (\\d+)°),(\\d+) m/s',m=>F('jetat',m[1]?L.t.jetabove:m[2]?F('jetn',m[2]):F('jets',m[3]),m[4])),
+ R('沒有噴流\\(最大 (\\d+) m/s\\)',m=>F('nojet',m[1])),
+ R('隔天(上升|下降) (\\d+) hPa,(?:高壓增強|低壓或鋒面接近)',m=>F(m[1]==='上升'?'rise':'fall',m[2])),
+ R('暖平流 ([+-]?[\\d.]+) °C/日,增溫並有利上升',m=>F('wadv',m[1])),
+ R('冷平流 ([+-]?[\\d.]+) °C/日,降溫、氣流下沉',m=>F('cadv',m[1])),
+ R('((?:可降水量|K 指數|CAPE).*)',m=>seq(m[1],COLUMN,[[/^、/,()=>L.t.sep]])),
+ // 滑鼠移上去的說明(一行一行翻)
+ R('('+DAY+') (凌晨|上午|下午|晚上)',m=>D(m[1])+' '+L.t.part[m[2]]),
+ R('降雨機率 (\\d+)%\\((\\d+) 小時內下到 ([\\d.]+) mm 以上\\)',m=>F('tpop6',m[1],m[2],m[3])),
+ R('下到 (\\d+) mm 以上\\(要撐傘\\)(\\d+)%、(\\d+) mm 以上\\(雨勢明顯\\)(\\d+)%',m=>F('theavy',m[1],m[2],m[3],m[4])),
+ R('雨量中位數 ([\\d.]+) mm,偏多時 ([\\d.]+) mm',m=>F('tamt',m[1],m[2])),
+ R('氣溫 ('+N+')°C\\(範圍 ('+N+')–('+N+')\\)',m=>F('ttemp',m[1],m[2],m[3])),
+ R('高溫 ('+N+')°C\\(10–90% 範圍 ('+N+')–('+N+')\\)',m=>F('thi',m[1],m[2],m[3])),
+ R('低溫 ('+N+')°C\\(範圍 ('+N+')–('+N+')\\)',m=>F('tlo',m[1],m[2],m[3])),
+ R('降雨機率 (\\d+)%,雨量中位數 ([\\d.]+) mm、偏多時 ([\\d.]+) mm',m=>F('tpopamt',m[1],m[2],m[3])),
+ R('(高溫|低溫):中位數 ('+N+')°C,一半成員在 ('+N+')–('+N+'),八成在 ('+N+')–('+N+')',m=>F('tdist',L.t[m[1]==='高溫'?'hi':'lo'],m[2],m[3],m[4],m[5],m[6])),
+ R('降雨機率 (\\d+)%\\(日雨量達 1 mm 的成員比例\\)',m=>F('tpop1',m[1])),
+ R('雨量中位數 ([\\d.]+) mm,一半成員在 ([\\d.]+)–([\\d.]+),偏多時 ([\\d.]+)',m=>F('tamtd',m[1],m[2],m[3],m[4])),
+ R('(\\S+?),高溫 (-?\\d+)°C、低溫 (-?\\d+)°C',m=>X(m[1])?F('tsky',X(m[1]),m[2],m[3]):null),
+ R('降雨機率 (\\d+)%,信心度('+CF+')',m=>F('tpopc',m[1],X(m[2]))),
+ R('(.+?) ('+DAY+')',m=>(X(m[1])||m[1])+' '+D(m[2])),
+ R('[^\\s、]+(?:、[^\\s、]+)+',m=>{const p=m[0].split('、');return p.every(X)?p.map(X).join(L.t.sep):null}),
+];
+function tr(t){
+ if(!t||!HAN.test(t))return null;
+ let r=X(t);if(r!=null)return r;
+ if((r=sys(t))||(r=say(t))||(r=adv(t))||(r=island(t))||(r=reasons(t)))return r;
+ for(const [re,f] of RULES){const m=t.match(re);if(m){const o=f(m);if(o!=null)return o}}
+ if(dates(t))return DL(t);
+ return null}
+// ---- 套用到頁面:記住原文,切回中文時還原;頁面自己改過的內容當成新的原文 ----
+function doText(n){const p=n.parentElement;if(!p||SKIP[p.tagName]||p.closest('#lang'))return;
+ const v=n.nodeValue;let r=tn.get(n);if(!r||v!==r.o){r={s:v,o:v};tn.set(n,r)}
+ let out=r.s;
+ if(lang!=='zh'&&L){const t=r.s.trim();
+  if(t.length===1&&WZ.includes(t)&&p.tagName==='SPAN'&&p.parentElement&&(p.parentElement.hasAttribute('data-rel')||p.parentElement.hasAttribute('data-day')))out=r.s.replace(t,L.wk[WZ.indexOf(t)]);
+  else{const x=tr(t);if(x!=null)out=r.s.match(/^\s*/)[0]+x+r.s.match(/\s*$/)[0]}}
+ r.o=out;if(v!==out)n.nodeValue=out}
+function doAttr(el,a){const v=el.getAttribute(a);if(v==null||el.closest('#lang'))return;
+ let m=an.get(el);if(!m){m={};an.set(el,m)}
+ let r=m[a];if(!r||v!==r.o)r=m[a]={s:v,o:v};
+ let out=r.s;
+ if(lang!=='zh'&&L&&HAN.test(r.s))out=r.s.split('\n').map(l=>{const x=tr(l.trim());return x!=null?x:l}).join('\n');
+ r.o=out;if(v!==out)el.setAttribute(a,out)}
+function walk(root){
+ if(root.nodeType===3)return doText(root);
+ if(root.nodeType!==1||SKIP[root.tagName])return;
+ const w=document.createTreeWalker(root,NodeFilter.SHOW_ELEMENT|NodeFilter.SHOW_TEXT);let n=root;
+ do{if(n.nodeType===3)doText(n);else for(const a of ATTRS)if(n.hasAttribute(a))doAttr(n,a)}while((n=w.nextNode()))}
+function doTitle(){const t=document.title;if(t!==tout)tsrc=t;let out=tsrc;
+ if(lang!=='zh'&&L){out=tsrc.split('|').map(p=>{p=p.trim();let x=X(p);if(x)return x;
+  const m=p.match(/^(.+) (\S+)$/);return m?(X(m[1])||m[1])+' '+(X(m[2])||m[2]):p}).join(' | ')}
+ tout=out;if(t!==out)document.title=out}
+function start(){if(obs)return;
+ obs=new MutationObserver(recs=>{if(lang==='zh'||!L)return;
+  for(const r of recs){if(r.type==='childList')r.addedNodes.forEach(walk);
+   else if(r.type==='characterData')doText(r.target);else doAttr(r.target,r.attributeName)}
+  doTitle();obs.takeRecords()});
+ obs.observe(document.documentElement,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:ATTRS})}
 function apply(){
  document.documentElement.lang=lang==='zh'?'zh-Hant':lang;
  btns.forEach(b=>b.setAttribute('aria-pressed',b.dataset.lang===lang));
- if(note){note.hidden=lang==='zh';if(lang!=='zh')note.textContent=NOTE[lang]}
- const q=document.getElementById('q'),aq=document.getElementById('addq');
- if(q)q.placeholder=PH.q[lang];if(aq)aq.placeholder=PH.addq[lang];
- walkText(document.body);
- // 同步更新網頁標題
- if(lang!=='zh'){
-  const t=document.title.split('|');
-  document.title=(trExact(t[0].trim())||t[0].trim())+' | '+EX['一週天氣預報'][idx()];
- }
-}
-btns.forEach(b=>b.addEventListener('click',()=>{
- lang=b.dataset.lang;
- try{localStorage.setItem('lang',lang)}catch(e){}
+ if(lang!=='zh'&&!L)return;
+ if(note){note.hidden=lang==='zh';if(L)note.textContent=L.note}
+ walk(document.body);doTitle();if(obs)obs.takeRecords()}
+function load(l){return cache[l]?Promise.resolve(cache[l]):fetch('i18n-'+l+'.json?v='+VER).then(r=>{if(!r.ok)throw new Error(r.status);return r.json()}).then(d=>cache[l]=d)}
+function use(l){lang=l;try{localStorage.setItem('lang',l)}catch(e){}
+ if(l==='zh'){L=null;apply();return}
  apply();
-}));
+ load(l).then(d=>{if(lang!==l)return;L=d;start();apply()}).catch(()=>{if(lang!==l)return;
+  lang='zh';L=null;try{localStorage.setItem('lang','zh')}catch(e){}apply();
+  if(note){note.hidden=false;note.textContent=l==='en'?'Couldn’t load the English text. Please try again.':'日本語の表示データを読み込めませんでした。もう一度お試しください。'}})}
+btns.forEach(b=>b.addEventListener('click',()=>use(b.dataset.lang)));
 window.i18nApply=apply;
 window.i18nLang=()=>lang;
 addEventListener('hashchange',()=>setTimeout(apply,10));
-if(lang!=='zh')apply();
+if(lang!=='zh')use(lang);
 })();
-"""
-    .replace("__EXACT__", json.dumps(EXACT, ensure_ascii=False, separators=(",", ":")))
-    .replace("__SYSTEMS__", json.dumps(SYSTEMS, ensure_ascii=False, separators=(",", ":")))
-)
+""".replace("__VER__", VERSION)
