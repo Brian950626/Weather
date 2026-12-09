@@ -2109,7 +2109,7 @@ class I18nTest(unittest.TestCase):
             page = (Path(tmp) / "index.html").read_text(encoding="utf-8")
             bundles = {lang: json.loads((Path(tmp) / f"i18n-{lang}.json").read_text(encoding="utf-8")) for lang in ("en", "ja")}
         for lang, data in bundles.items():
-            self.assertEqual(set(data), {"fx", "sys", "say", "adv", "t", "wk", "note"})
+            self.assertEqual(set(data), {"fx", "sys", "say", "adv", "t", "wk", "ph", "note"})
             self.assertEqual(len(data["wk"]), 7)
             self.assertEqual(data["fx"]["台北"], "Taipei" if lang == "en" else "台北")
         # 對照表只在切換語言時才下載,不放進網頁;網址帶版本,內容改了就不會拿到舊快取

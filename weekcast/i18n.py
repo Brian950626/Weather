@@ -275,6 +275,7 @@ def bundle(lang: str) -> dict:
         "adv": pick(text.ADVICE),
         "t": templates,
         "wk": text.WEEKDAYS[lang],
+        "ph": [[zh, v[i]] for zh, *v in text.PHRASES],
         "note": text.NOTE[lang],
     }
 
@@ -462,13 +463,45 @@ const RULES=[
  R('(.+?) ('+DAY+')',m=>(X(m[1])||m[1])+' '+D(m[2])),
  R('[^\\s、]+(?:、[^\\s、]+)+',m=>{const p=m[0].split('、');return p.every(X)?p.map(X).join(L.t.sep):null}),
 ];
+function prose(t){
+ let o=D(t);
+ o=o.replace(/高溫比前一天降 (\d+°C)/g,(_,d)=>lang==='en'?'High drops '+d+' from previous day':'最高気温が前日より'+d+'低下');
+ o=o.replace(/鋒面通過後低層一天內降溫 (\d+°C)/g,(_,d)=>lang==='en'?'Low-level cools '+d+' within 24h after front':'前線通過後24時間以内に下層が'+d+'降温');
+ o=o.replace(/比前一天涼 (\d+) 度/g,(_,d)=>lang==='en'?', '+d+'°C cooler than previous day':'、前日より'+d+'°C涼しい');
+ o=o.replace(/比前一天暖 (\d+) 度/g,(_,d)=>lang==='en'?', '+d+'°C warmer than previous day':'、前日より'+d+'°C暖かい');
+ o=o.replace(/在 ([\d\/\(\)A-Za-z月火水木金土日\s]+?) 到 ([\d\/\(\)A-Za-z月火水木金土日\s]+?) 之間通過/g,
+  (_,a,b)=>lang==='en'?'passes between '+a.trim()+' and '+b.trim():a.trim()+'〜'+b.trim()+'に通過');
+ o=o.replace(/目前估計在 ([^之間]+?) 之間通過\(誤差 ([^)]+)\)/g,
+  (_,a,b)=>lang==='en'?'estimated to pass during '+a.trim()+' (±'+b+')':a.trim()+'頃に通過見込み（誤差'+b+'）');
+ o=o.replace(/目前估計在 ([^之間]+?) 之間通過/g,
+  (_,a)=>lang==='en'?'estimated to pass around '+a.trim():a.trim()+'頃に通過見込み');
+ o=o.replace(/風向在 (\d+) 時到 (\d+) 時之間由(東北|東南|西北|西南|北|南|東|西)風轉(東北|東南|西北|西南|北|南|東|西)風/g,
+  (_,h1,h2,d1,d2)=>lang==='en'?'winds shift from '+L.t.dir[d1]+' to '+L.t.dir[d2]+' between '+h1+':00 and '+h2+':00':'風が'+h1+'〜'+h2+'時に'+L.t.dir[d1]+'から'+L.t.dir[d2]+'へ変化');
+ o=o.replace(/由(東北|東南|西北|西南|北|南|東|西)風轉(東北|東南|西北|西南|北|南|東|西)風/g,
+  (_,d1,d2)=>lang==='en'?'shifts from '+L.t.dir[d1]+' to '+L.t.dir[d2]:L.t.dir[d1]+'風から'+L.t.dir[d2]+'風へ変化');
+ o=o.replace(/((?:東北|東南|西北|西南|北|南|東|西)轉)+(東北|東南|西北|西南|北|南|東|西)風/g,
+  m=>m.slice(0,-1).split('轉').map(k=>L.t.dir[k]).join('→')+(lang==='en'?' winds':'風'));
+ o=o.replace(/槽線在(東|西)方\s*([\d–-]+°)/g,(_,d,deg)=>lang==='en'?'trough '+deg+' to the '+(d==='西'?'west':'east'):'谷は'+(d==='西'?'西':'東')+deg);
+ o=o.replace(/在(北|南)方\s*(\d+°)/g,(_,d,deg)=>lang==='en'?deg+' '+(d==='北'?'north':'south'):(d==='北'?'北':'南')+deg);
+ o=o.replace(/濕度由 (\d+%) 降到 (\d+%)/g,(_,a,b)=>lang==='en'?'RH drops from '+a+' to '+b:'湿度が'+a+'から'+b+'へ低下');
+ o=o.replace(/濕度由 (\d+%) 升到 (\d+%)/g,(_,a,b)=>lang==='en'?'RH rises from '+a+' to '+b:'湿度が'+a+'から'+b+'へ上昇');
+ o=o.replace(/與系集降雨機率 (\d+%) 一致。/g,(_,p)=>lang==='en'?'consistent with '+p+'% ensemble rain probability.':'アンサンブル降水確率'+p+'%と一致。');
+ o=o.replace(/(\d+)\s*時/g,(_,h)=>lang==='en'?h+':00':h+'時');
+ o=o.replace(/(\d+(?:–\d+)?)\s*度/g,'$1°C');
+ o=o.replace(/是否維持在 (\d+ m) 以上/g,(_,v)=>lang==='en'?'whether height stays above '+v:v+'以上を維持するか');
+ o=o.replace(/在 (588 線)以內/g,(_,v)=>lang==='en'?'inside 588 line':'588ライン内');
+ for(const p of L.ph||[]){if(o.includes(p[0]))o=o.split(p[0]).join(p[1])}
+ o=o.replace(/(東北|東南|西北|西南|北|南|東|西)風/g,(_,d)=>lang==='en'?L.t.dir[d]+' winds':L.t.dir[d]+'風');
+ if(lang==='en')o=o.replace(/、/g,', ').replace(/。/g,'. ').replace(/；/g,'; ').replace(/：/g,': ').replace(/，/g,', ').replace(/\s{2,}/g,' ').trim();
+ else o=o.replace(/、/g,'・').replace(/,/g,'、').replace(/;/g,'。').trim();
+ return o!==t?o:null}
 function tr(t){
  if(!t||!HAN.test(t))return null;
  let r=X(t);if(r!=null)return r;
  if((r=sys(t))||(r=say(t))||(r=adv(t))||(r=island(t))||(r=reasons(t)))return r;
  for(const [re,f] of RULES){const m=t.match(re);if(m){const o=f(m);if(o!=null)return o}}
  if(dates(t))return DL(t);
- return null}
+ return prose(t)}
 // ---- 套用到頁面:記住原文,切回中文時還原;頁面自己改過的內容當成新的原文 ----
 function doText(n){const p=n.parentElement;if(!p||SKIP[p.tagName]||p.closest('#lang'))return;
  const v=n.nodeValue;let r=tn.get(n);if(!r||v!==r.o){r={s:v,o:v};tn.set(n,r)}
@@ -502,7 +535,7 @@ function apply(){
  document.documentElement.lang=lang==='zh'?'zh-Hant':lang;
  btns.forEach(b=>b.setAttribute('aria-pressed',b.dataset.lang===lang));
  if(lang!=='zh'&&!L)return;
- if(note){note.hidden=lang==='zh';if(L)note.textContent=L.note}
+ if(note)note.hidden=true;
  walk(document.body);doTitle();if(obs)obs.takeRecords()}
 function load(l){return cache[l]?Promise.resolve(cache[l]):fetch('i18n-'+l+'.json?v='+VER).then(r=>{if(!r.ok)throw new Error(r.status);return r.json()}).then(d=>cache[l]=d)}
 function use(l){lang=l;try{localStorage.setItem('lang',l)}catch(e){}
