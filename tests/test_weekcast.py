@@ -2,6 +2,7 @@ import contextlib
 import io
 import json
 import math
+import re
 import statistics
 import tempfile
 import unittest
@@ -2109,7 +2110,7 @@ class I18nTest(unittest.TestCase):
             page = (Path(tmp) / "index.html").read_text(encoding="utf-8")
             bundles = {lang: json.loads((Path(tmp) / f"i18n-{lang}.json").read_text(encoding="utf-8")) for lang in ("en", "ja")}
         for lang, data in bundles.items():
-            self.assertEqual(set(data), {"fx", "sys", "say", "adv", "t", "wk", "ph", "note"})
+            self.assertEqual(set(data), {"fx", "sys", "say", "adv", "t", "wk", "ph", "note", "g", "alt"})
             self.assertEqual(len(data["wk"]), 7)
             self.assertEqual(data["fx"]["台北"], "Taipei" if lang == "en" else "台北")
         # 對照表只在切換語言時才下載,不放進網頁;網址帶版本,內容改了就不會拿到舊快取
@@ -2141,6 +2142,18 @@ class I18nTest(unittest.TestCase):
         self.assertGreater(len(advice), 10)
         self.assertEqual([a for a in advice if a not in i18n_text.ADVICE], [])
 
+    def test_every_day_role_name_has_plain_words_and_translations(self):
+        import inspect
+        import re
+
+        from weekcast import briefing, i18n, plain
+
+        lines = [l for l in inspect.getsource(briefing.day_roles).splitlines() if re.search(r"role = \(|_name = |surge = |south = |DayRole\(", l)]
+        names = {n for l in lines for n in re.findall(r'"([^"{}]*[\u4e00-\u9fff][^"{}]*)"', l)}
+        self.assertGreater(len(names), 15)
+        self.assertEqual(sorted(n for n in names if n not in plain.SYSTEMS), [])
+        self.assertEqual(sorted(n for n in names if n not in i18n.SYSTEMS), [])
+
     def test_system_words_handles_names_containing_a_comma(self):
         from weekcast import plain
 
@@ -2156,6 +2169,78 @@ class I18nTest(unittest.TestCase):
             self.assertIn(key, i18n.SYSTEMS, f"缺少系統翻譯: {key}")
             en, ja = i18n.SYSTEMS[key]
             self.assertTrue(en and ja)
+
+
+class I18nCoverageTest(unittest.TestCase):
+    """程式產生的每一句話,切換成英文或日文後都要整句翻好:不能留下中文,也不能半中半英。
+
+    用 Node 執行網頁上真正的翻譯程式;沒有安裝 Node 時略過(GitHub Actions 上有)。
+    """
+
+    HARNESS = r"""
+const fs = require('fs');
+const [engine, dir, input] = process.argv.slice(2);
+const src = fs.readFileSync(engine, 'utf8')
+  .replace('window.i18nApply=apply;', 'window.i18nApply=apply;window.__tr=tr;window.__set=(l,d)=>{lang=l;L=d};');
+global.window = global;
+global.document = {querySelectorAll: () => [], getElementById: () => null, documentElement: {lang: ''}, body: {}, title: ''};
+global.localStorage = {getItem: () => null, setItem() {}};
+global.addEventListener = () => {};
+global.MutationObserver = class { observe() {} takeRecords() { return [] } };
+eval(src);
+const strings = JSON.parse(fs.readFileSync(input, 'utf8'));
+const out = {};
+for (const lang of ['en', 'ja']) {
+  window.__set(lang, JSON.parse(fs.readFileSync(dir + '/i18n-' + lang + '.json', 'utf8')));
+  out[lang] = strings.map(s => window.__tr(s));
+}
+fs.writeFileSync(input, JSON.stringify(out));
+"""
+    # 英文裡不該有漢字或中文標點;日文裡不該有只有繁體中文才用的字
+    LEFT = {
+        "en": re.compile("[\u3400-\u9fff\u3000-\u303f\uff01-\uff60]"),
+        "ja": re.compile("[們這說與沒還麼嗎呢讓雖卻將氣溫濕圖點變轉區續觀對應經關單實壓驗擊帶讀數舉圍狀從來會寫裡當很吧]"),
+    }
+
+    def test_generated_text_is_fully_translated(self):
+        import shutil
+        import subprocess
+
+        from tests import i18n_scenarios
+        from weekcast import i18n, site
+
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("需要 Node.js 才能執行網頁上的翻譯程式")
+        with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()):
+            site.main(["台北", "--out", tmp, "--from-file", FIXTURE])
+            page = (Path(tmp) / "index.html").read_text(encoding="utf-8")
+            # 語言選單本身不翻譯
+            found = set(i18n_scenarios.page_strings(page.replace(i18n.LANG_HTML, ""))) | i18n_scenarios.strings(150)
+            # 單獨的星期字(日期格子裡的「一」「二」…)由它所在的日期格子決定怎麼翻
+            texts = sorted(s for s in found if s not in "一二三四五六日")
+            self.assertGreater(len(texts), 3000)
+            engine, data = Path(tmp) / "engine.js", Path(tmp) / "strings.json"
+            engine.write_text(i18n.I18N_JS, encoding="utf-8")
+            data.write_text(json.dumps(texts, ensure_ascii=False), encoding="utf-8")
+            harness = Path(tmp) / "harness.js"
+            harness.write_text(self.HARNESS, encoding="utf-8")
+            subprocess.run([node, str(harness), str(engine), tmp, str(data)], check=True, timeout=120)
+            result = json.loads(data.read_text(encoding="utf-8"))
+        for lang, out in result.items():
+            missing = [s for s, t in zip(texts, out) if t is None]
+            mixed = [(s, t) for s, t in zip(texts, out) if t is not None and self.LEFT[lang].search(t)]
+            self.assertEqual(missing[:10], [], f"{lang}:{len(missing)} 段文字沒有翻譯(請在 i18n_grammar.py 或對照表補上句型)")
+            self.assertEqual(mixed[:10], [], f"{lang}:{len(mixed)} 段文字翻譯後仍夾著中文")
+
+    def test_grammar_tables_are_consistent(self):
+        from weekcast import i18n_grammar
+
+        i18n_grammar.check()  # 引用的片語表都存在、樣板裡的名稱都有對應的欄位
+        for lang in ("en", "ja"):
+            data = i18n_grammar.bundle(lang, ["鋒面通過"])
+            self.assertEqual(set(data), {"g", "alt"})
+            self.assertGreater(len(data["g"]["s"]), 50)
 
 
 if __name__ == "__main__":
