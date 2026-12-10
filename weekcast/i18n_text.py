@@ -538,6 +538,16 @@ FIXED: dict[str, list[str]] = {
     "每日雨量的系集分布與降雨機率": ["Ensemble spread of daily rain and rain chance", "日ごとの降水量のアンサンブル分布と降水確率"],
     "移除": ["Remove", "削除"],
     "沒有明顯變化,預報穩定。": ["No notable changes; the forecast is steady.", "目立った変化はなく、予報は安定しています。"],
+    # 沒有內容時的說明
+    "這一週沒有大雨、強風或明顯降溫的訊號。": [
+        "No signs of heavy rain, strong wind or a sharp cool-down this week.",
+        "今週は大雨・強風・急な冷え込みの兆候はありません。",
+    ],
+    "這一週沒有模式分成兩派、或下不下雨五五波的日子。": [
+        "No day this week where the models split into two camps or rain is a coin flip.",
+        "今週はモデルの見解が二つに割れる日や、雨が降るかどうか五分五分の日はありません。",
+    ],
+    "目前沒有特別需要追蹤的項目。": ["Nothing in particular to keep an eye on right now.", "今のところ特に注視すべき項目はありません。"],
     # 被連結切開的句子之間的標點
     "、": [", ", "、"],
     "。": [".", "。"],
@@ -639,6 +649,7 @@ TEMPLATES: dict[str, list[str] | dict[str, list[str]]] = {
     # 通用
     "date": ["{0} ({1})", "{0}({1})"],
     "sep": [", ", "、"],
+    "to": ["–", "〜"],
     "semi": ["; ", "；"],
     "then": [", then ", "、その後"],
     "turn": [" then ", "のち"],
@@ -661,6 +672,8 @@ TEMPLATES: dict[str, list[str] | dict[str, list[str]]] = {
     "newer": ["New forecast available (updated {0})", "新しい予報があります(更新 {0})"],
     "stale": ["Data hasn't been updated for {0} hours and may be out of date. ", "データが{0}時間更新されておらず、古い可能性があります。"],
     "updated": ["Updated {0} ({1})", "更新 {0}({1})"],
+    "updated0": ["Updated {0}", "更新 {0}"],
+    "notupd": ["Couldn't update this time: {0}.", "今回更新できなかった地点:{0}。"],
     "lt1h": ["<1 h ago", "1時間以内"],
     "agoh": ["~{0} h ago", "約{0}時間前"],
     "checked": [", checked {0}", "、確認 {0}"],
@@ -757,7 +770,7 @@ TEMPLATES: dict[str, list[str] | dict[str, list[str]]] = {
     "jetover": ["Overhead {0}", "真上 {0}"],
     "regime": {"槽前": ["Ahead of trough", "谷の前面"], "槽後": ["Behind trough", "谷の後面"],
                "槽線過境": ["Trough passing", "谷が通過"], "脊線上": ["Under ridge", "尾根の下"],
-               "平直": ["Flat", "平坦"], "型態不明": ["Unclear", "不明"]},
+               "平直": ["Flat", "平坦"], "東風帶": ["Easterlies", "東風帯"], "型態不明": ["Unclear", "不明"]},
     "trough": ["{0} (trough {1} {2}°)", "{0}(谷は{1} {2}°)"],
     "sth": ["{0} subtrop. high", "{0} 亜熱帯高気圧"],
     "slp": ["Sea-level pressure {0} hPa", "海面気圧 {0} hPa"],

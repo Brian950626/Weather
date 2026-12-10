@@ -18,6 +18,7 @@ import json
 from pathlib import Path
 
 from . import cities
+from . import i18n_grammar as grammar
 from . import i18n_text as text
 
 LANG_HTML = (
@@ -136,6 +137,39 @@ EXACT: dict[str, list[str]] = {
     "名詞": ["Term", "用語"],
     "白話解釋": ["Plain Meaning", "やさしい説明"],
     "實際(高 / 低)": ["Observed (Hi/Lo)", "実況(最高/最低)"],
+    # 校驗分頁
+    "幾天前的預報": ["Lead time", "何日前の予報"],
+    "樣本": ["Samples", "サンプル数"],
+    "高溫平均誤差": ["High: mean error", "最高気温の平均誤差"],
+    "高溫平均絕對誤差": ["High: mean abs. error", "最高気温の平均絶対誤差"],
+    "低溫平均誤差": ["Low: mean error", "最低気温の平均誤差"],
+    "低溫平均絕對誤差": ["Low: mean abs. error", "最低気温の平均絶対誤差"],
+    "降雨:有對 / 漏報 / 空報": ["Rain: hit / miss / false alarm", "降水:適中 / 見逃し / 空振り"],
+    "有對": ["hit", "適中"],
+    "漏報": ["miss", "見逃し"],
+    "空報": ["false alarm", "空振り"],
+    "這個校驗的限制": ["Limits of this verification", "この検証の限界"],
+    "誤差是預報減實際,正值代表預報偏暖。降雨機率 40% 以上算「報了會下雨」,實際日雨量 1 mm 以上算「有下雨」;"
+    "沒報卻下了是漏報,報了卻沒下是空報。": [
+        "Error is forecast minus observed, so a positive value means the forecast was too warm. A rain chance of 40% or more"
+        " counts as “rain forecast”, and 1 mm or more of observed daily rain counts as “it rained”; rain that was not forecast"
+        " is a miss, and forecast rain that did not fall is a false alarm.",
+        "誤差は予報から実況を引いた値で、正の値は予報が高めだったことを示します。降水確率40%以上を「雨の予報」、"
+        "実際の日降水量1 mm以上を「雨が降った」とし、予報なしで降ったら見逃し、予報したのに降らなければ空振りです。",
+    ],
+    "「實際」不是測站觀測,而是 Open-Meteo 整理的分析資料(各模式最短時效的預報接起來),它本身也有誤差。樣本只有幾天,"
+    "只能看出明顯的系統性偏差,例如某個地點的低溫連續幾天都報太高。時效越遠誤差越大是正常的。": [
+        "“Observed” is not station data but Open-Meteo’s analysis (the shortest-range forecasts of each model stitched"
+        " together), which has errors of its own. With only a few days of samples, only clear systematic biases show up,"
+        " such as a place whose low is forecast too high several days in a row. Larger errors at longer lead times are normal.",
+        "「実況」は観測所の観測ではなく、Open-Meteo がまとめた解析データ(各モデルの最も短い予報時間の予報をつないだもの)で、"
+        "それ自体にも誤差があります。サンプルは数日分しかないため、ある地点の最低気温が何日も続けて高めに予報されるといった、"
+        "はっきりした系統的な偏りしか分かりません。予報期間が長いほど誤差が大きいのは普通です。",
+    ],
+    "這次沒有取得高空資料,所以只有地面的判斷,沒有各層的分析。": [
+        "No upper-air data this time, so there is only the surface assessment and no level-by-level analysis.",
+        "今回は高層データを取得できなかったため、地上の判断だけで、各層の解析はありません。",
+    ],
     # 天氣用語
     "晴": ["Clear", "晴れ"],
     "晴時多雲": ["Partly Cloudy", "晴れ時々曇り"],
@@ -281,6 +315,7 @@ def bundle(lang: str) -> dict:
         "wk": text.WEEKDAYS[lang],
         "ph": [[zh, v[i]] for zh, *v in text.PHRASES],
         "note": text.NOTE[lang],
+        **grammar.bundle(lang, list(SYSTEMS)),
     }
 
 
@@ -319,7 +354,7 @@ const X=s=>L.fx[s];
 const cap=s=>lang==='en'&&s?s[0].toUpperCase()+s.slice(1):s;
 const DT=/(\d{1,2}\/\d{1,2})\(([一二三四五六日])\)/g;
 const D=s=>s.replace(DT,(_,d,w)=>F('date',d,L.wk[WZ.indexOf(w)]));
-const DL=s=>D(s).replace(/、/g,L.t.sep);
+const DL=s=>D(s).replace(/、/g,L.t.sep).replace(/\)–/g,')'+L.t.to);
 const names=s=>s.split('、').map(x=>X(x)||x).join(L.t.sep);
 const DIR='東北|東南|西北|西南|北|東|南|西',CF='中高|中低|高|中|低',DAY='\\d{1,2}\\/\\d{1,2}\\([一二三四五六日]\\)',N='-?[\\d.]+';
 const R=(s,f)=>[new RegExp('^'+s+'$'),f];
@@ -386,21 +421,22 @@ function island(t){if(!t.endsWith('。'))return null;const out=[];
 const ago=a=>a==='不到 1 小時前'?L.t.lt1h:F('agoh',a.match(/\d+/)[0]);
 const RULES=[
  R('時段(['+ORD+'])(?:\\s+([\\d/()'+WZ+'–]+))?(?:\\s+(.+))?',m=>{const h=m[3]?sys(m[3]):'';if(h==null)return null;
-  return F('period',ORD.indexOf(m[1])+1)+(m[2]?' '+D(m[2]):'')+(h?' '+h:'')}),
+  return F('period',ORD.indexOf(m[1])+1)+(m[2]?' '+DL(m[2]):'')+(h?' '+h:'')}),
  R('(.*?)\\s*·\\s*(今天|明天|接下來|最近一筆)\\s+(\\d+\\/\\d+)',m=>(X(m[1])||m[1])+' · '+X(m[2])+' '+m[3]),
  R('(今天|明天|接下來|最近一筆)\\s+(\\d+\\/\\d+)',m=>X(m[1])+' '+m[2]),
  R('背景動畫:(開|關)',m=>F('anim',L.t[m[1]==='開'?'on':'off'])),
  R('背景高度:(.+)',m=>L.t.band[m[1]]?F('alt',L.t.band[m[1]]):null),
  R('雷達時間\\s+(.*)',m=>F('radar',m[1])),
  R('有新的預報\\(更新於\\s+(.*)\\)',m=>F('newer',m[1])),
- R('(?:資料已 (\\d+) 小時沒有更新,內容可能過時。)?更新於 (.+?)\\((不到 1 小時前|約 \\d+ 小時前)\\)(?:,上次檢查 (.+)|(,剛才檢查失敗,稍後再試)|;重算沒有成功:(.*))?',
-  m=>(m[1]?F('stale',m[1]):'')+F('updated',m[2],ago(m[3]))+(m[4]?F('checked',m[4]):m[5]?L.t.checkfail:m[6]!=null?F('renewfail',tr(m[6])||m[6]):'')),
+ R('(?:資料已 (\\d+) 小時沒有更新,內容可能過時。)?更新於 (.+?)(?:\\((不到 1 小時前|約 \\d+ 小時前)\\))?(?:,上次檢查 (.+)|(,剛才檢查失敗,稍後再試)|;重算沒有成功:(.*))?',
+  m=>HAN.test(m[2])?null:(m[1]?F('stale',m[1]):'')+(m[3]?F('updated',m[2],ago(m[3])):F('updated0',m[2]))+(m[4]?F('checked',m[4]):m[5]?L.t.checkfail:m[6]!=null?F('renewfail',tr(m[6])||m[6]):'')),
  R('這個地點剛在你的瀏覽器裡用最新資料重算\\((.+?)\\)。其他地點仍是上面寫的更新時間;預報趨勢與校驗要等網站下次自動更新。',m=>F('renewed',m[1])),
  R('正在抓取 (.+) 的系集資料並分析。',m=>F('fetching',X(m[1])||m[1])),
  R('無法取得預報:(.*?)請再點一次這個地點重試。',m=>F('nofetch',X(m[1])||m[1])),
  R('找不到「(.+)」。臺灣請輸入.*',m=>F('miss',m[1])),
  R('(.+) 這次沒有加入比較:(.*)',m=>F('cmpmiss',names(m[1]),X(m[2])||m[2])),
  R('無法加入比較:(.*)',m=>F('cmpfail',X(m[1])||m[1])),
+ R('這次沒能更新:(.+)。',m=>F('notupd',names(m[1]))),
  R('(?:全天降雨|降雨機率|降雨)\\s*(\\d+%)',m=>F('pop',m[1])),
  R('信心度('+CF+')',m=>F('confis',X(m[1]))),
  R('(\\d+)\\(陣風\\s*(\\d+)\\)',m=>F('gust',m[1],m[2])),
@@ -435,7 +471,7 @@ const RULES=[
  R('無\\((\\d+)\\)',m=>F('jetnone',m[1])),
  R('上空 (\\d+)',m=>F('jetover',m[1])),
  R('(北|南) (\\d+)°(\\+?) (\\d+)',m=>L.t.dir[m[1]]+' '+m[2]+'°'+m[3]+' '+m[4]),
- R('(槽線過境|脊線上|槽前|槽後|平直|型態不明)',m=>L.t.regime[m[1]]),
+ R('(槽線過境|脊線上|槽前|槽後|平直|東風帶|型態不明)',m=>L.t.regime[m[1]]),
  R('(槽前|槽後)\\(槽在(西|東) (\\d+)°\\)',m=>F('trough',L.t.regime[m[1]],L.t.dir[m[2]],m[3])),
  R('(\\d+) 副高',m=>F('sth',m[1])),
  R('(-?\\d+)°C (\\d+)% ('+DIR+') (\\d+)',m=>m[1]+'°C '+m[2]+'% '+L.t.dir[m[3]]+' '+m[4]),
@@ -443,7 +479,7 @@ const RULES=[
  R('('+DIR+')風 (\\d+) m/s(?:,(-?\\d+)°C)?',m=>F('wind',L.t.dir[m[1]],m[2])+(m[3]?F('tdeg',m[3]):'')),
  R('(-?\\d+)°C、濕度 (\\d+)%(?:、('+DIR+')風 (\\d+) m/s)?',m=>F('trh',m[1],m[2])+(m[3]?L.t.sep+F('wind',L.t.dir[m[3]],m[4]):'')),
  R('濕度 (\\d+)%',m=>F('rh',m[1])),
- R('(槽線過境|脊線上|槽前|槽後|平直|型態不明),高度 (\\d+) m',m=>F('z',L.t.regime[m[1]],m[2])),
+ R('(槽線過境|脊線上|槽前|槽後|平直|東風帶|型態不明),高度 (\\d+) m',m=>F('z',L.t.regime[m[1]],m[2])),
  R('噴流軸在(?:(測站上空)|北方 (\\d+)°|南方 (\\d+)°),(\\d+) m/s',m=>F('jetat',m[1]?L.t.jetabove:m[2]?F('jetn',m[2]):F('jets',m[3]),m[4])),
  R('沒有噴流\\(最大 (\\d+) m/s\\)',m=>F('nojet',m[1])),
  R('隔天(上升|下降) (\\d+) hPa,(?:高壓增強|低壓或鋒面接近)',m=>F(m[1]==='上升'?'rise':'fall',m[2])),
@@ -467,45 +503,50 @@ const RULES=[
  R('(.+?) ('+DAY+')',m=>(X(m[1])||m[1])+' '+D(m[2])),
  R('[^\\s、]+(?:、[^\\s、]+)+',m=>{const p=m[0].split('、');return p.every(X)?p.map(X).join(L.t.sep):null}),
 ];
-function prose(t){
- let o=D(t);
- o=o.replace(/高溫比前一天降 (\d+°C)/g,(_,d)=>lang==='en'?'High drops '+d+' from previous day':'最高気温が前日より'+d+'低下');
- o=o.replace(/鋒面通過後低層一天內降溫 (\d+°C)/g,(_,d)=>lang==='en'?'Low-level cools '+d+' within 24h after front':'前線通過後24時間以内に下層が'+d+'降温');
- o=o.replace(/比前一天涼 (\d+) 度/g,(_,d)=>lang==='en'?', '+d+'°C cooler than previous day':'、前日より'+d+'°C涼しい');
- o=o.replace(/比前一天暖 (\d+) 度/g,(_,d)=>lang==='en'?', '+d+'°C warmer than previous day':'、前日より'+d+'°C暖かい');
- o=o.replace(/在 ([\d\/\(\)A-Za-z月火水木金土日\s]+?) 到 ([\d\/\(\)A-Za-z月火水木金土日\s]+?) 之間通過/g,
-  (_,a,b)=>lang==='en'?'passes between '+a.trim()+' and '+b.trim():a.trim()+'〜'+b.trim()+'に通過');
- o=o.replace(/目前估計在 ([^之間]+?) 之間通過\(誤差 ([^)]+)\)/g,
-  (_,a,b)=>lang==='en'?'estimated to pass during '+a.trim()+' (±'+b+')':a.trim()+'頃に通過見込み（誤差'+b+'）');
- o=o.replace(/目前估計在 ([^之間]+?) 之間通過/g,
-  (_,a)=>lang==='en'?'estimated to pass around '+a.trim():a.trim()+'頃に通過見込み');
- o=o.replace(/風向在 (\d+) 時到 (\d+) 時之間由(東北|東南|西北|西南|北|南|東|西)風轉(東北|東南|西北|西南|北|南|東|西)風/g,
-  (_,h1,h2,d1,d2)=>lang==='en'?'winds shift from '+L.t.dir[d1]+' to '+L.t.dir[d2]+' between '+h1+':00 and '+h2+':00':'風が'+h1+'〜'+h2+'時に'+L.t.dir[d1]+'から'+L.t.dir[d2]+'へ変化');
- o=o.replace(/由(東北|東南|西北|西南|北|南|東|西)風轉(東北|東南|西北|西南|北|南|東|西)風/g,
-  (_,d1,d2)=>lang==='en'?'shifts from '+L.t.dir[d1]+' to '+L.t.dir[d2]:L.t.dir[d1]+'風から'+L.t.dir[d2]+'風へ変化');
- o=o.replace(/((?:東北|東南|西北|西南|北|南|東|西)轉)+(東北|東南|西北|西南|北|南|東|西)風/g,
-  m=>m.slice(0,-1).split('轉').map(k=>L.t.dir[k]).join('→')+(lang==='en'?' winds':'風'));
- o=o.replace(/槽線在(東|西)方\s*([\d–-]+°)/g,(_,d,deg)=>lang==='en'?'trough '+deg+' to the '+(d==='西'?'west':'east'):'谷は'+(d==='西'?'西':'東')+deg);
- o=o.replace(/在(北|南)方\s*(\d+°)/g,(_,d,deg)=>lang==='en'?deg+' '+(d==='北'?'north':'south'):(d==='北'?'北':'南')+deg);
- o=o.replace(/濕度由 (\d+%) 降到 (\d+%)/g,(_,a,b)=>lang==='en'?'RH drops from '+a+' to '+b:'湿度が'+a+'から'+b+'へ低下');
- o=o.replace(/濕度由 (\d+%) 升到 (\d+%)/g,(_,a,b)=>lang==='en'?'RH rises from '+a+' to '+b:'湿度が'+a+'から'+b+'へ上昇');
- o=o.replace(/與系集降雨機率 (\d+%) 一致。/g,(_,p)=>lang==='en'?'consistent with '+p+'% ensemble rain probability.':'アンサンブル降水確率'+p+'%と一致。');
- o=o.replace(/(\d+)\s*時/g,(_,h)=>lang==='en'?h+':00':h+'時');
- o=o.replace(/(\d+(?:–\d+)?)\s*度/g,'$1°C');
- o=o.replace(/是否維持在 (\d+ m) 以上/g,(_,v)=>lang==='en'?'whether height stays above '+v:v+'以上を維持するか');
- o=o.replace(/在 (588 線)以內/g,(_,v)=>lang==='en'?'inside 588 line':'588ライン内');
- for(const p of L.ph||[]){if(o.includes(p[0]))o=o.split(p[0]).join(p[1])}
- o=o.replace(/(東北|東南|西北|西南|北|南|東|西)風/g,(_,d)=>lang==='en'?L.t.dir[d]+' winds':L.t.dir[d]+'風');
- if(lang==='en')o=o.replace(/、/g,', ').replace(/。/g,'. ').replace(/；/g,'; ').replace(/：/g,': ').replace(/，/g,', ').replace(/\s{2,}/g,' ').trim();
- else o=o.replace(/、/g,'・').replace(/,/g,'、').replace(/;/g,'。').trim();
- return o!==t?o:null}
+// ---- 長句:句型表在對照檔裡(L.g),依「。」切成一句一句,每一句都要整句對上某個句型 ----
+const RX={};
+const ex=s=>s.replace(/\x01(\w+)\x01/g,(_,k)=>'(?:'+ex(L.alt[k])+')');
+const rx=(k,s)=>RX[k]||(RX[k]=new RegExp(s));
+function G(s,k){const rs=L.g&&L.g[k];if(!rs)return null;
+ for(let i=0;i<rs.length;i++){const r=rs[i];if(r[3]&&!s.includes(r[3]))continue;
+  const m=rx(k+i,'^(?:'+ex(r[0])+')$').exec(s);if(!m)continue;
+  const v={};let ok=1;
+  for(const n in r[1]){const x=m.groups[n];if(x===undefined)continue;const y=slot(r[1][n],x);if(y==null){ok=0;break}v[n]=y}
+  if(ok)return fill(r[2],v)}
+ return null}
+function slot(t,s){const [k,a,b]=t.split(':');
+ if(k==='g')return G(s,a);
+ if(k==='gl'){const re=rx('@'+a+b,'^(?:'+ex(L.alt[a])+')(?='+b+'|$)'),o=[];
+  while(s){const m=re.exec(s);if(!m)return null;const y=G(m[0],a);if(y==null)return null;o.push(y);s=s.slice(m[0].length);
+   if(s){if(!s.startsWith(b))return null;s=s.slice(b.length)}}
+  return o}
+ if(k==='sys')return sys(s);
+ if(k==='d'||k==='sp')return DL(s).replace(/到/g,L.t.to);
+ if(k==='sps')return s.split('、').map(x=>DL(x).replace(/到/g,L.t.to));
+ if(k==='r')return s.replace(/(\d)–(?=-?\d)/g,'$1'+L.t.to);
+ if(k==='m')return names(s);
+ return s}
+const join=(a,j)=>j!=null?a.join(j):lang!=='en'?a.join('、'):a.length<3?a.join(' and '):a.slice(0,-1).join(', ')+' and '+a[a.length-1];
+const fill=(t,v)=>t.replace(/\[([^\[\]]*)\]/g,(_,x)=>[...x.matchAll(/\{(\w+)/g)].every(m=>v[m[1]]!==undefined)?x:'')
+ .replace(/\{(\w+)(?:\|([^}]*))?\}/g,(_,n,j)=>Array.isArray(v[n])?join(v[n],j):v[n]);
+function para(t){const ss=t.match(/[^。]+(?:。|$)/g),o=[];if(!ss)return null;
+ for(const s of ss){const x=G(s.trim(),'s');if(x==null)return null;o.push(cap(x))}
+ return o.join(lang==='en'?' ':'')}
+// 最後的備援:片語表(L.ph)能把整句的中文都換掉才採用,換不完就不翻,不會半中半英
+function prose(t){let o=D(t),z=t.replace(DT,'');
+ for(const [a,b] of L.ph||[])if(z.includes(a)){o=o.split(a).join(b);z=z.split(a).join(' ')}
+ if(HAN.test(z))return null;
+ return lang==='en'?o.replace(/、/g,', ').replace(/。(?!$)/g,'. ').replace(/。$/,'.').replace(/([,;:])(?=\S)/g,'$1 ').replace(/\s{2,}/g,' ').trim()
+  :o.replace(/,/g,'、').replace(/;/g,'。').trim()}
 function tr(t){
- if(!t||!HAN.test(t))return null;
  let r=X(t);if(r!=null)return r;
+ // 沒有漢字的(例如「≥5 mm 36%、≥15 mm 8%」):只換中文標點
+ if(!t||!HAN.test(t))return /[、。]/.test(t)?t.replace(/、/g,L.t.sep).replace(/。$/,L.t.end).replace(/。/g,lang==='en'?'. ':'。'):null;
+ if(t[0]===':'){r=tr(t.slice(1));return r!=null?L.t.colon+r:null}
  if((r=sys(t))||(r=say(t))||(r=adv(t))||(r=island(t))||(r=reasons(t)))return r;
  for(const [re,f] of RULES){const m=t.match(re);if(m){const o=f(m);if(o!=null)return o}}
  if(dates(t))return DL(t);
- return prose(t)}
+ r=para(t);return r!=null?r:prose(t)}
 // ---- 套用到頁面:記住原文,切回中文時還原;頁面自己改過的內容當成新的原文 ----
 function doText(n){const p=n.parentElement;if(!p||SKIP[p.tagName]||p.closest('#lang'))return;
  const v=n.nodeValue;let r=tn.get(n);if(!r||v!==r.o){r={s:v,o:v};tn.set(n,r)}
