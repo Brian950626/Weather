@@ -20,7 +20,7 @@ from datetime import date
 from . import precip as pt
 from .analysis import change_thresholds, DayForecast, DayPattern, Signal, confidence_label, confidence_reasons
 from .fmt import num, span
-from .plain import system_words
+from .plain import SETTLED, system_words
 from .upper import LIFT_RANGE, PWAT_RICH, SUBTROPICAL_HIGH, UpperDay, _turn, compass, trough_passage
 
 STABLE = {"ridge", "warm", "quiet"}  # 其餘(trough / front / cold / wet / low)是會帶來降雨的天氣系統
@@ -136,16 +136,16 @@ def day_roles(
         elif fc.pop >= 0.6:
             role = ("wet", pt.say("水氣偏多、有雨", fc.form))
         elif row is not None and row.subtropical_high:
-            role = ("ridge", "副熱帶高壓籠罩")
+            role = ("ridge", "副熱帶高壓籠罩" if fc.pop < SETTLED else "副熱帶高壓籠罩、水氣偏多")
         elif row is not None and row.regime == "脊線上":
-            role = ("ridge", "高壓脊籠罩")
+            role = ("ridge", "高壓脊籠罩" if fc.pop < SETTLED else "高壓脊籠罩、水氣偏多")
         elif "warm" in seen or warming and (row is None or row.tadv850 is None or row.tadv850 >= 1.0):
             south = "偏南風回暖" if latitude >= 0 else "偏北風回暖"
             role = ("warm", south if _from_south(dir925, latitude) else "回暖")
         elif "ridge" in seen:
             role = ("ridge", "高壓脊建立")
         else:
-            role = ("quiet", "天氣穩定" if fc.pop < 0.3 else pt.say("沒有明顯天氣系統,局部短暫雨", fc.form))
+            role = ("quiet", "天氣穩定" if fc.pop < SETTLED else pt.say("沒有明顯天氣系統,局部短暫雨", fc.form))
         if role[0] in ("front", "cold"):
             if not event:
                 turned = row.shift.to_dir if role[0] == "front" and row is not None and row.shift is not None else None
@@ -291,14 +291,14 @@ def _rationale(rows: list[UpperDay], southern: bool, wettest: float = 1.0, form:
     shallow = all(r.moisture in ("淺層", "乾燥") for r in rows)
     if low and high:
         coupling = "低層舉升與高層條件配合" + (",水氣也深厚,有利較大範圍的降雨。" if deep else ",但中層偏乾,雨量受限。" if shallow else "。")
-    elif low and wettest < 0.3:
+    elif low and wettest < SETTLED:
         coupling = "只有低層的弱舉升、高層不配合,不足以造成降雨,天氣穩定。"
     elif low:
         coupling = "低層有舉升、高層不配合,降雨以淺層或地形性為主,集中在迎風面。"
     elif high:
         coupling = "高層有利上升,但低層缺少舉升機制" + (",水氣也不足。" if shallow else ",降雨零星。")
     else:
-        coupling = "高低層都沒有明顯的上升機制," + ("天氣穩定。" if wettest < 0.3 else "會下的話多半是低層或地形造成的雨。")
+        coupling = "高低層都沒有明顯的上升機制," + ("天氣穩定。" if wettest < SETTLED else "會下的話多半是低層或地形造成的雨。")
     return [(level, pt.say(text, form)) for level, text in out], pt.say(coupling, form)
 
 
@@ -371,7 +371,7 @@ _QUIET = ("天氣穩定", "沒有明顯天氣系統")
 _COVERED = (
     ("東北季風影響", ("東北季風增強", "鋒面通過、東北季風增強")),
     ("鋒後冷空氣影響", ("冷空氣南下", "冷空氣北上", "鋒面通過、冷空氣南下", "鋒面通過、冷空氣北上")),
-    ("高壓脊建立", ("副熱帶高壓籠罩", "高壓脊籠罩")),
+    ("高壓脊建立", ("副熱帶高壓籠罩", "高壓脊籠罩", "副熱帶高壓籠罩、水氣偏多", "高壓脊籠罩、水氣偏多")),
     ("回暖", ("東北季風減弱、回暖", "冷空氣減弱、回暖", "偏南風回暖", "偏北風回暖")),
 )
 
@@ -502,6 +502,9 @@ def stages(
         form = pt.combine((fc.form, fc.pop) for fc in days)
         rationale, coupling = _rationale([rows[fc.day] for fc in days if fc.day in rows], southern, max(fc.pop for fc in days), form)
         headline = stage_headline([roles[i].system for i in members])
+        pops: dict[str, float] = {}  # 每個系統的日子裡最高的降雨機率
+        for i in members:
+            pops[roles[i].system] = max(forecast[i].pop, pops.get(roles[i].system, 0.0))
         out.append(
             Stage(
                 index=index,
@@ -519,7 +522,7 @@ def stages(
                 rationale=rationale,
                 coupling=coupling,
                 form=form,
-                plain=system_words(headline, form, max(fc.tmax.p50 for fc in days) < pt.COLD_TMAX),
+                plain=system_words(headline, form, max(fc.tmax.p50 for fc in days) < pt.COLD_TMAX, pops),
             )
         )
     return out

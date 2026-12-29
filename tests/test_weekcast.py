@@ -296,6 +296,39 @@ class BriefingTest(unittest.TestCase):
         dry = [analysis.DayForecast(**{**fc.__dict__, "pop": 0.2}) for fc in days]
         self.assertNotEqual(briefing.day_roles(dry, [], None, 25.04, 121.56, patterns)[2].system, "鋒面接近")  # 沒下雨就不是
 
+    def test_rain_under_a_ridge_is_not_called_settled(self):
+        """上空是高壓、但降雨機率有三成以上的日子,不能寫「天氣穩定」,也不能和沒雨的高壓日同名。"""
+        from weekcast import plain
+
+        days, patterns = self.synthetic(tmax=[23, 25, 25, 25], mslp=[1020, 1018, 1018, 1018], t850=[14, 15, 15, 15], pop=[0.43, 0.3, 0.29, 0.02])
+        for ridge, row in (("副熱帶高壓籠罩", {"regime": "槽後", "subtropical_high": True}), ("高壓脊籠罩", {"regime": "脊線上"})):
+            rows = [upper.UpperDay(fc.day, **row) for fc in days]
+            roles = briefing.day_roles(days, [], rows, 22.4, 120.6, patterns)
+            self.assertEqual([r.system for r in roles], [f"{ridge}、水氣偏多"] * 2 + [ridge] * 2)
+            self.assertEqual({r.kind for r in roles}, {"ridge"})  # 主導的還是高壓,時段的切法與顏色不變
+            self.assertEqual(plain.system_words(roles[0].system), "高壓籠罩,但空氣潮濕,有機會下雨")
+            self.assertEqual(plain.system_words(roles[0].system, precip.SNOW, cold=True), "高壓籠罩,但空氣潮濕,有機會下雪")
+            self.assertIn("天氣穩定", plain.system_words(roles[3].system))
+            self.assertEqual(briefing.stage_headline(["高壓脊建立", roles[0].system]), roles[0].system)
+            self.assertEqual(briefing.stage_headline([r.system for r in roles]), f"{ridge}、水氣偏多 → {ridge}")
+
+    def test_stage_words_agree_with_the_rain_chance(self):
+        """鋒面或低壓來了不一定會下雨;說明裡的「有雨」「天氣轉壞」要和同一段的降雨機率一致。"""
+        from weekcast import plain
+
+        front = lambda pop, **kw: plain.system_words("鋒面通過、東北季風增強", pops={"鋒面通過、東北季風增強": pop}, **kw).split(";")[0]
+        self.assertEqual(front(0.97), "冷暖空氣的交界通過,有雨、之後轉涼")
+        self.assertEqual(front(0.45), "冷暖空氣的交界通過,可能有雨、之後轉涼")
+        self.assertEqual(front(0.04), "冷暖空氣的交界通過,但不太會下雨,之後轉涼")
+        self.assertEqual(front(0.15, form=precip.SNOW, cold=True), "冷暖空氣的交界通過,但不太會下雪,之後轉冷")
+        low = lambda pop: plain.system_words("低壓接近", pops={"低壓接近": pop})
+        self.assertEqual((low(0.6), low(0.19)), ("有低壓靠近,天氣轉壞", "有低壓靠近,但不太會下雨"))
+        # 時段裡有好幾個系統時,各自和自己的日子比:回暖那天下雨,不代表鋒面那天有雨
+        days, patterns = self.synthetic(tmax=[23, 19, 23], mslp=[1016, 1020, 1021], t850=[14, 8, 12], pop=[0.1, 0.05, 0.8])
+        stage = briefing.stages(days, [briefing.DayRole(days[0].day, "front", "鋒面通過"), briefing.DayRole(days[1].day, "cold", "鋒後冷空氣影響"),
+                                       briefing.DayRole(days[2].day, "warm", "冷空氣減弱、回暖")], patterns=patterns)[0]
+        self.assertTrue(stage.plain.startswith("冷暖空氣的交界通過,但不太會下雨"), stage.plain)
+
     def test_warming_is_named_by_the_wind(self):
         self.assertTrue(briefing._from_south(180, 25))
         self.assertTrue(briefing._from_south(225, 25))
@@ -912,6 +945,16 @@ class RealUpperDataTest(unittest.TestCase):
         line = next(t for t in report.upper_impact(list(self.rows.values()), forecast) if t.startswith("11/18"))
         self.assertIn("低層鋒面", line)
         self.assertIn("與系集降雨機率 97% 一致", line)
+
+    def test_upper_verdict_is_not_settled_when_rain_is_likely(self):
+        """高空不利上升、地面卻有三成以上機率下雨的日子,只說高空的狀況,不寫「天氣穩定」。"""
+        fc = analysis.daily_forecast(load_surface(), 7)[0]
+        for verdict, seen in (("高空不利上升運動,天氣穩定", "高空不利上升運動"), ("高空不利上升、水氣不足,天氣穩定", "高空不利上升、水氣不足")):
+            row = upper.UpperDay(fc.day, outlook="stable", verdict=verdict, sink=["500 hPa 脊線上"])
+            line = lambda pop: report.upper_impact([row], [analysis.DayForecast(**{**fc.__dict__, "pop": pop})])[-1]
+            self.assertIn(f":{verdict}(500 hPa 脊線上);與系集少雨一致", line(0.1))
+            self.assertIn(f":{seen}(500 hPa 脊線上)。", line(0.45))
+            self.assertIn(f":{seen}(500 hPa 脊線上);但系集降雨機率 80%", line(0.8))
 
     def test_mid_level_drying_within_the_day_is_reported(self):
         day = self.rows["2026-11-15"]
@@ -2497,6 +2540,7 @@ class I18nTest(unittest.TestCase):
         self.assertEqual([cell for cell in chinese if cell not in fixed], [])
         say = precip.expand(i18n_text.SAY)  # 下雪、變冷的說法由下雨的說法換出來
         self.assertEqual([p for p in plain.SYSTEMS.values() if p not in say], [])
+        self.assertEqual([p for _, table in plain.LESS_RAIN for p in table.values() if p not in say], [])
         advice = re.findall('"([^"]*[\u4e00-\u9fff][^"]*)"', inspect.getsource(plain._advice))
         self.assertGreater(len(advice), 18)
         self.assertEqual([a for a in advice if a not in i18n_text.ADVICE], [])
