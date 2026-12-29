@@ -11,7 +11,7 @@ from dataclasses import asdict
 from datetime import date, datetime, timedelta, timezone
 from html.parser import HTMLParser
 
-from weekcast import analysis, briefing, history, periods, plain, site, upper, verify
+from weekcast import analysis, briefing, history, periods, plain, precip, report, site, upper, verify
 from weekcast.analysis import DayForecast, DayPattern, Scenario, Spread
 from weekcast.upper import UpperDay, WindShift
 
@@ -38,23 +38,27 @@ class _Scenario:
             lo = hi - r.uniform(2, 13)
             pop = r.choice([0.0, 0.05, 0.15, 0.25, 0.35, 0.45, 0.55, 0.65, 0.75, 0.9, 1.0, r.random()])
             p50 = r.choice([0, 0.4, 2, 4, 8, 12, 20, 35, 60]) * (pop > 0.2)
-            precip = Spread(0, p50, p50 * r.uniform(1, 4) + r.choice([0, 5, 25, 45]), p50 / 2, p50 * 1.5)
+            precip_mm = Spread(0, p50, p50 * r.uniform(1, 4) + r.choice([0, 5, 25, 45]), p50 / 2, p50 * 1.5)
             mods = MODELS[: r.choice([1, 2, 3, 3, 3])]
             conf = r.randint(15, 95)
             wind = self.spread(r.choice([5, 15, 30, 45]), 10, 0) if r.random() < 0.9 else None
             gust = self.spread(r.choice([20, 40, 60, 80]), 20, 0) if wind and r.random() < 0.9 else None
             cloud = self.spread(r.choice([10, 30, 50, 70, 90]), 20, 0) if r.random() < 0.95 else None
+            # 冷的地方下雨、下雪或雨雪都有可能;雪量照資料來源的換算(1 mm = 0.7 cm)
+            form = r.choice([precip.SNOW, precip.SNOW, precip.MIXED, precip.RAIN]) if hi <= 5 else precip.RAIN
+            snow = Spread(*(round(v * 0.7, 1) for v in (precip_mm.p10, precip_mm.p50, precip_mm.p90, precip_mm.p25, precip_mm.p75)))
             scen = Scenario(round(hi - 3), r.choice([0.3, 0.45, 0.6]), round(hi + 2), r.choice([0.3, 0.4, 0.55])) if r.random() < 0.3 else None
             fc = DayForecast(
                 day=(start + timedelta(days=i)).isoformat(), lead=i, tmax=self.spread(hi, 4), tmin=self.spread(lo, 3),
-                precip=precip, pop=pop, pop_moderate=pop * 0.5, pop_heavy=r.choice([0, 0, 0, 0.05, 0.12, 0.3]),
+                precip=precip_mm, pop=pop, pop_moderate=pop * 0.5, pop_heavy=r.choice([0, 0, 0, 0.05, 0.12, 0.3]),
                 wind=wind, gust=gust, cloud=cloud,
                 system_tmax={m: hi + r.uniform(-3, 3) for m in mods},
                 system_pop={m: min(1, max(0, pop + r.uniform(-0.6, 0.6))) for m in mods},
                 members=r.choice([51, 81, 131]), system_precip={m: p50 * r.uniform(0.5, 1.5) for m in mods},
                 confidence=conf, confidence_label=analysis.confidence_label(conf), scenario=scen,
+                form=form, snow=snow, pop_heavy_snow=r.choice([0, 0, 0, 0.12, 0.4]) if form == precip.SNOW else 0.0,
             )
-            fc.sky = analysis.describe_sky(pop, precip, cloud)
+            fc.sky = analysis.describe_sky(pop, precip_mm, cloud, form, snow)
             out.append(fc)
         return out
 
@@ -96,13 +100,15 @@ class _Scenario:
         for fc in forecast:
             for name, start, _ in periods.PERIODS:
                 pop = r.choice([None, 0.0, 0.1, 0.35, 0.55, 0.8]) if r.random() < 0.97 else None
-                precip = self.spread(r.choice([0, 1, 4, 9]), 3, 0) if pop is not None else None
+                rain = self.spread(r.choice([0, 1, 4, 9]), 3, 0) if pop is not None else None
                 cloud = self.spread(r.choice([10, 50, 90]), 10, 0)
                 temp = self.spread(fc.tmax.p50 - r.uniform(0, 8), 2) if r.random() < 0.97 else None
-                p = periods.PeriodForecast(fc.day, name, start, temp, precip, pop, cloud,
+                form = r.choice([fc.form, fc.form, precip.MIXED]) if fc.form != precip.RAIN else precip.RAIN
+                snow = Spread(rain.p10 * 0.7, rain.p50 * 0.7, rain.p90 * 0.7) if rain else None
+                p = periods.PeriodForecast(fc.day, name, start, temp, rain, pop, cloud, form=form, snow=snow,
                                            pop_5mm=None if pop is None else r.choice([0, 0.1, 0.4]),
                                            pop_15mm=None if pop is None else r.choice([0, 0.06, 0.3]))
-                p.sky = analysis.describe_sky(pop or 0, precip or Spread(0, 0, 0), cloud)
+                p.sky = analysis.describe_sky(pop or 0, rain or Spread(0, 0, 0), cloud, form, snow)
                 out.append(p)
         return out
 
@@ -209,6 +215,7 @@ def strings(runs: int, seed: int = 1) -> set[str]:
         brief = briefing.build(forecast, signals, patterns, upper_days, lat, lon)
         comparison = sc.comparison(forecast)
         week = plain.week_summary(forecast, upper_days)
+        form = report.place_form(forecast)
         html = (
             site._week_box(asdict(week) if week else None, "")
             + f'<p class="lede">{site.esc(brief.lede)}</p>'
@@ -217,9 +224,10 @@ def strings(runs: int, seed: int = 1) -> set[str]:
             + site._synoptic_view(forecast, brief, upper_days, signals, lat < 0)
             + site._models_view(forecast, brief, ens, comparison)
             + site._risk_view(forecast, brief)
-            + site._verify_view(sc.verification(forecast), rng.random() < 0.5)
+            + site._verify_view(sc.verification(forecast), rng.random() < 0.5, form)
             + site._plain_view(forecast, upper_days, period_list, lat < 0)
             + site._ribbon(forecast, brief, period_list)
+            + site._numbers_help(site._ribbon_key(bool(period_list), form), "", form != precip.RAIN)
             + site._hero([asdict(f) for f in forecast], low=False, south=lat < 0, region=briefing.region(lat, lon), tz="Asia/Taipei")
         )
         found.update(page_strings(html))

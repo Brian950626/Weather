@@ -89,10 +89,13 @@ FIXED: dict[str, list[str]] = {
     "時間軸、不確定性": ["Timeline, Uncertainty", "タイムライン・不確実性"],
     "模式與系集的預報趨勢": ["Forecast trend in Models", "モデル・アンサンブルの予報傾向"],
     # 說明頁:天氣圖示
-    "圖示依當天的降雨機率與雲量決定,旁邊一定有文字。雨滴越多,雨越明顯。": [
-        "Icons follow each day's rain chance and cloud cover and always come with text. More raindrops mean more rain.",
-        "アイコンはその日の降水確率と雲量で決まり、必ず文字が添えられます。雨粒が多いほど雨が強いことを表します。",
+    "圖示依當天的降雨機率與雲量決定,旁邊一定有文字。雨滴越多,雨越明顯。會下雪的日子,門檻相同,雨滴換成雪花;是雨是雪看模式給的降雪量,高山和山邊再用當地的氣溫修正。": [
+        "Icons follow each day's rain chance and cloud cover and always come with text. More raindrops mean more rain. On snowy days the thresholds are the same and the drops become snowflakes; rain or snow is decided by the models' own snowfall, corrected with the local temperature on and near mountains.",
+        "アイコンはその日の降水確率と雲量で決まり、必ず文字が添えられます。雨粒が多いほど雨が強いことを表します。雪の日は基準は同じで、雨粒が雪の結晶に変わります。雨か雪かはモデルの降雪量で判断し、高い山や山の近くでは現地の気温で補正します。",
     ],
+    "會下的降水裡,七成以上是雪": ["At least 70% of what falls is snow", "降るもののうち7割以上が雪"],
+    "會下雪,而且降雪 5 公分以上;大雪也用這個圖示": ["Snowfall of 5 cm or more; also used for heavy snow", "雪で、降雪量5 cm以上。大雪もこのアイコン"],
+    "雨和雪都有可能,或一天之內都會下": ["Either is possible, or both within the day", "雨と雪のどちらもありうる、または1日のうちに両方降る"],
     "雲很少,不會下雨": ["Few clouds, no rain", "雲が少なく、雨なし"],
     "有些雲,不會下雨": ["Some clouds, no rain", "雲がやや多いが、雨なし"],
     "雲多,不會下雨": ["Mostly cloudy, no rain", "雲が多いが、雨なし"],
@@ -250,10 +253,10 @@ FIXED: dict[str, list[str]] = {
         "Errors are larger in the mountains and on the coast than on flat land.",
         "山地や海沿いでは平地より誤差が大きくなります。",
     ],
-    "預設地點大約每 6 小時更新一次。": ["Default places update about every 6 hours. ", "既定の地点はおよそ6時間ごとに更新します。"],
-    "更新由 GitHub 的排程觸發,排程有時會延後甚至跳過,所以網站每小時檢查一次,資料超過 3 小時就重算(實際上 GitHub 每 4 到 7 小時才觸發一次)。資料太舊時,右上角會出現「立即重算」,按下去會在你的瀏覽器裡用最新資料重算目前的地點,不必等排程。頁面右上角會寫資料是幾小時前的;超過 9 小時沒更新會出現提醒。開著的頁面每 10 分鐘檢查一次,有新預報時下方會出現「載入新預報」的提示,按下去才重新載入,停在原本的位置;分頁放在背景、沒有正在操作時才會自動更新。": [
-        "Updates are triggered by scheduled jobs, which are sometimes late or skipped, so the site checks every hour and recomputes once data is more than 3 hours old. When data is too old, a “Recompute” button appears at the top right that recalculates the current place in your browser with the latest data, without waiting. The top right shows how many hours old the data is, with a warning after 9 hours. Open pages check every 10 minutes; when a new forecast is ready, a “Reload” prompt appears at the bottom and the page reloads only when you press it, keeping your place. It reloads on its own only when the tab is in the background and idle.",
-        "更新はスケジュール実行で起動しますが、遅れたり飛ばされたりすることがあるため、サイトは1時間ごとに確認し、データが3時間より古ければ再計算します。データが古すぎるときは右上に「今すぐ再計算」が表示され、押すとお使いのブラウザで最新データを使って現在の地点を再計算します。右上にはデータが何時間前のものかを表示し、9時間を超えると警告が出ます。開いているページは10分ごとに確認し、新しい予報があると下部に「更新を読み込む」が表示され、押したときだけ元の位置のまま再読み込みします。タブが背景にあり操作していないときだけ自動で更新します。",
+    "預設地點大約每 3 到 4 小時更新一次。": ["Default places update about every 3 to 4 hours. ", "既定の地点はおよそ3〜4時間ごとに更新します。"],
+    "排程每小時檢查一次,資料超過 3 小時就重算;排程偶爾會延後甚至跳過。資料太舊時,右上角會出現「立即重算」,按下去會在你的瀏覽器裡用最新資料重算目前的地點,不必等排程。頁面右上角會寫資料是幾小時前的;超過 9 小時沒更新會出現提醒。開著的頁面每 10 分鐘檢查一次,有新預報時下方會出現「載入新預報」的提示,按下去才重新載入,停在原本的位置;分頁放在背景、沒有正在操作時才會自動更新。": [
+        "A scheduled job checks every hour and recomputes once the data is more than 3 hours old; now and then it is late or skipped. When data is too old, a “Recompute” button appears at the top right that recalculates the current place in your browser with the latest data, without waiting. The top right shows how many hours old the data is, with a warning after 9 hours. Open pages check every 10 minutes; when a new forecast is ready, a “Reload” prompt appears at the bottom and the page reloads only when you press it, keeping your place. It reloads on its own only when the tab is in the background and idle.",
+        "スケジュール実行が1時間ごとに確認し、データが3時間より古ければ再計算します。まれに遅れたり飛ばされたりすることがあります。データが古すぎるときは右上に「今すぐ再計算」が表示され、押すとお使いのブラウザで最新データを使って現在の地点を再計算します。右上にはデータが何時間前のものかを表示し、9時間を超えると警告が出ます。開いているページは10分ごとに確認し、新しい予報があると下部に「更新を読み込む」が表示され、押したときだけ元の位置のまま再読み込みします。タブが背景にあり操作していないときだけ自動で更新します。",
     ],
     # 說明頁:相關連結
     "中央氣象署天氣圖": ["CWA weather charts", "台湾中央気象署の天気図"],
@@ -267,9 +270,9 @@ FIXED: dict[str, list[str]] = {
     ":各模式的天氣圖。": [": model weather maps.", ":各モデルの天気図。"],
     ":這一頁所有數字的原始資料。": [": the raw data behind every number on this page. ", ":このページのすべての数値の元データ。"],
     "原始碼與方法筆記": ["Source code and method notes", "ソースコードと手法のメモ"],
-    "這個網站把課堂上做一週天氣預報報告的流程,交給程式每 6 小時做一次。": [
-        "This site hands the process of writing a classroom 7-day forecast report to a program that runs every 6 hours.",
-        "このサイトは、授業で作る週間天気予報レポートの手順をプログラムに任せ、6時間ごとに実行しています。",
+    "這個網站把課堂上做一週天氣預報報告的流程,交給程式大約每 3 到 4 小時做一次。": [
+        "This site hands the process of writing a classroom 7-day forecast report to a program that runs about every 3 to 4 hours.",
+        "このサイトは、授業で作る週間天気予報レポートの手順をプログラムに任せ、およそ3〜4時間ごとに実行しています。",
     ],
     # 雷達頁
     "顏色由淺藍、深藍到黃、紅,代表雨由小到大;沒有顏色的地方目前沒有下雨。白色圓點是「地點預報」裡目前選的地點。": [
@@ -321,6 +324,17 @@ FIXED: dict[str, list[str]] = {
         "Each day has four parts — overnight 0–6, morning 6–12, afternoon 12–18 and evening 18–24 — and each number is the chance of rain (0.5 mm or more) in those 6 hours. The dark part of each bar is the chance of 5 mm or more, enough to need an umbrella; when heavier rain is possible, the chance of 15 mm or more is listed too. Beyond three days, treat the parts of the day as a rough guide.",
         "1日を未明0〜6時・午前6〜12時・午後12〜18時・夜18〜24時の4つに分け、それぞれの数字はその6時間に雨(0.5 mm以上)が降る確率です。棒の濃い部分は傘が必要な5 mm以上になる確率で、強い雨の可能性があるときは15 mm以上の確率も示します。3日より先の時間帯は参考程度にしてください。",
     ],
+    # 只有會下雪的地點才有的兩條(plain.HOW_TO_READ_SNOW)
+    "雨和雪怎麼分": ["Rain or snow?", "雨と雪の区別"],
+    "降雪量(公分)": ["Snowfall (cm)", "降雪量(cm)"],
+    "看模式給的降雪量;模式在高山和山邊常把雪當成雨,這時改用當地每 3 小時的氣溫修正。降水裡七成以上是雪就寫「雪」、畫雪花,不到三成寫「雨」,中間寫「雨或雪」。機率的算法和門檻都和下雨相同。": [
+        "Decided by the models' own snowfall. On and near mountains the models often count snow as rain, so the local 3-hourly temperature is used to correct it. 70% or more of the precipitation as snow reads “Snow” with snowflakes, under 30% reads “Rain”, and in between “Rain or Snow”. The chances and thresholds work the same way as for rain.",
+        "モデルの降雪量で判断します。高い山や山の近くではモデルが雪を雨として扱うことが多いため、現地の3時間ごとの気温で補正します。降水の7割以上が雪なら「雪」と雪の結晶、3割未満なら「雨」、その間は「雨か雪」と表示します。確率の計算方法と基準は雨と同じです。",
+    ],
+    "降水 1 毫米約等於 0.7 公分的雪。一整天 1–3 公分是薄薄一層,3–8 公分會積起來,8–15 公分雪勢明顯,15 公分以上是大雪。雪會融化、壓實,實際的積雪通常比較薄。": [
+        "1 mm of precipitation is about 0.7 cm of snow. In a day, 1–3 cm is a thin layer, 3–8 cm settles, 8–15 cm is steady snow, and 15 cm or more is heavy snow. Snow melts and compacts, so the depth on the ground is usually less.",
+        "降水量1 mmは雪にすると約0.7 cmです。1日に1〜3 cmならうっすら、3〜8 cmなら積もる雪、8〜15 cmならはっきりした雪、15 cm以上は大雪です。雪は解けたり締まったりするため、実際の積雪はふつうこれより少なくなります。",
+    ],
     "例如「28(27–29)」:最可能是 28 度,十次裡約有八次會落在 27 到 29 度之間。範圍越寬,越沒把握。": [
         "For example “28 (27–29)”: most likely 28°, and about eight times in ten it falls between 27° and 29°. The wider the range, the less certain.",
         "例えば「28(27〜29)」は、最も可能性が高いのは28度で、10回のうち約8回は27〜29度に収まるという意味です。範囲が広いほど不確かです。",
@@ -344,6 +358,10 @@ FIXED: dict[str, list[str]] = {
         "The top of each bar is the high and the bottom the low, all on the same scale. The four small green bars below are the rain chances (%) for overnight, morning, afternoon and evening; the dark green part is the chance of 5 mm or more, enough to need an umbrella. More squares mean higher confidence. Period colours: green is a rain system, blue is cold air, tan is settled weather; the small text under each period name explains it in plain words.",
         "棒の上端が最高気温、下端が最低気温で、すべての日を同じ目盛りで描いています。下の4本の小さな緑の棒は未明・午前・午後・夜それぞれ6時間の降水確率(数字は%)で、濃い緑の部分は傘が必要な5 mm以上になる確率です。マスが多いほど信頼度が高いことを示します。期間の色は、緑が雨をもたらすシステム、青が寒気、黄土色が安定した天気です。期間名の下の小さな文字はやさしい説明です。",
     ],
+    "直條的上端是高溫、下端是低溫,各天畫在同一個刻度上;綠色柱是降雨機率;方格越多,信心度越高。時段的顏色:綠色是降雨系統、藍色是冷空氣、黃褐色是天氣穩定;時段名稱下方的小字是白話說明。": [
+        "The top of each bar is the high and the bottom the low, all on the same scale. The green bar is the rain chance. More squares mean higher confidence. Period colours: green is a rain system, blue is cold air, tan is settled weather; the small text under each period name explains it in plain words.",
+        "棒の上端が最高気温、下端が最低気温で、すべての日を同じ目盛りで描いています。緑の棒は降水確率です。マスが多いほど信頼度が高いことを示します。期間の色は、緑が雨をもたらすシステム、青が寒気、黄土色が安定した天気です。期間名の下の小さな文字はやさしい説明です。",
+    ],
     # 逐日與時段
     "凌晨 00–06": ["Overnight 00–06", "未明 00-06"],
     "上午 06–12": ["Morning 06–12", "午前 06-12"],
@@ -357,6 +375,15 @@ FIXED: dict[str, list[str]] = {
     "每格第一行是該時段的氣溫與天氣;第二行是 6 小時內的降雨機率和雨量(中位數,多則是偏多時的 90 百分位),雨可能下得多時再列出下到 5 毫米(要撐傘)和 15 毫米(雨勢明顯)以上的機率。格子底色越深、底部橫條越長越容易下雨,橫條的深色部分是下到 5 毫米以上的機率。鋒面晚到半天,整天的預報仍然對,時段卻會整個錯開,所以三天以後的時段只當參考。": [
         "The first line of each cell is the temperature and sky for that part of the day; the second is the 6-hour rain chance and amount (median, with “up to” as the wet-case 90th percentile), and when more rain is possible, the chances of 5 mm (umbrella) and 15 mm (heavy) or more. A darker cell and a longer bar mean rain is more likely; the dark part of the bar is the chance of 5 mm or more. If a front arrives half a day late, the daily forecast is still right but the parts of the day shift completely, so beyond three days treat them as a rough guide.",
         "各マスの1行目はその時間帯の気温と天気、2行目は6時間の降水確率と降水量(中央値。「多くて」は多い場合の90パーセンタイル)で、雨が多くなりそうなときは5 mm(傘が必要)・15 mm(強い雨)以上の確率も示します。マスの色が濃く、下の棒が長いほど雨が降りやすく、棒の濃い部分は5 mm以上の確率です。前線が半日遅れると1日単位の予報は合っていても時間帯は丸ごとずれるため、3日より先の時間帯は参考程度にしてください。",
+    ],
+    # 同一張表在會下雪的地點的說明
+    "氣溫是所有成員的中位數,括號是 10–90% 的範圍;降水量是中位數/偏多時(90 百分位);降水機率是日降水量達 1 mm 的成員比例。降水量把雪換算成水;「雪」是降雪的公分數。": [
+        "Temperatures are the median of all members, with the 10–90% range in brackets; precipitation is the median / wet case (90th percentile); the chance is the share of members with at least 1 mm in the day. Snow is counted as water in the mm figures; “snow” gives the snowfall in cm.",
+        "気温は全メンバーの中央値で、かっこ内は10〜90%の範囲。降水量は中央値/多い場合(90パーセンタイル)。降水確率は日降水量が1 mm以上になるメンバーの割合です。降水量は雪を水に換算した値で、「雪」は降雪量(cm)です。",
+    ],
+    "每格第一行是該時段的氣溫與天氣;第二行是 6 小時內的降水機率和量(中位數,多則是偏多時的 90 百分位),下雪的時段寫降雪的公分數,其餘寫毫米。格子底色越深、底部橫條越長越容易下,橫條的深色部分是降水量達 5 毫米以上的機率。鋒面晚到半天,整天的預報仍然對,時段卻會整個錯開,所以三天以後的時段只當參考。": [
+        "The first line of each cell is the temperature and sky for that part of the day; the second is the 6-hour chance and amount (median, with “up to” as the wet-case 90th percentile), in cm of snowfall when it snows and in mm otherwise. A darker cell and a longer bar mean rain or snow is more likely; the dark part of the bar is the chance of 5 mm of precipitation or more. If a front arrives half a day late, the daily forecast is still right but the parts of the day shift completely, so beyond three days treat them as a rough guide.",
+        "各マスの1行目はその時間帯の気温と天気、2行目は6時間の降水確率と量(中央値。「多くて」は多い場合の90パーセンタイル)で、雪の時間帯は降雪量(cm)、それ以外はmmで示します。マスの色が濃く、下の棒が長いほど降りやすく、棒の濃い部分は降水量5 mm以上の確率です。前線が半日遅れると1日単位の予報は合っていても時間帯は丸ごとずれるため、3日より先の時間帯は参考程度にしてください。",
     ],
     # 綜觀分析
     "每個時段依 500 hPa 槽脊、850 與 925 hPa、250 hPa 噴流、水氣的順序看,最後檢查高低層是否配合。": [
@@ -422,6 +449,9 @@ FIXED: dict[str, list[str]] = {
     "高層有利上升,但低層缺少舉升機制,水氣也不足。": ["Upper levels favour rising air, but nothing lifts the low levels and moisture is short.", "上層は上昇に有利だが、下層に持ち上げる仕組みがなく、水蒸気も不足。"],
     "高層有利上升,但低層缺少舉升機制,降雨零星。": ["Upper levels favour rising air, but nothing lifts the low levels: only scattered rain.", "上層は上昇に有利だが、下層に持ち上げる仕組みがなく、雨は散発的。"],
     "高低層都沒有明顯的上升機制,天氣穩定。": ["No clear lifting at any level; settled.", "上層・下層とも目立った上昇の仕組みがなく、安定。"],
+    "高低層都沒有明顯的上升機制,會下的話多半是低層或地形造成的雨。": [
+        "No clear lifting at any level; any rain would come mainly from low-level or terrain effects.",
+        "上層・下層とも目立った上昇の仕組みがなく、降るとすれば主に下層や地形による雨。"],
     # 模式與系集
     "綜合": ["Blend", "総合"],
     "判斷與理由": ["Verdict & reasons", "判断と理由"],
@@ -434,9 +464,9 @@ FIXED: dict[str, list[str]] = {
         "In the top chart red is the high and blue the low; the bottom chart is daily rain (mm) with the rain chance on top. Boxes hold the middle half of members (25–75%), thin lines cover 80% (10–90%), and the thick line is the median. Narrower boxes mean members agree and confidence is higher. Ensembles are usually under-dispersed, so real errors are wider than the boxes.",
         "上の図は赤が最高気温、青が最低気温、下の図は日降水量(mm)で、上の%は降水確率です。箱は中央の半分のメンバー(25〜75%)、細い線は8割(10〜90%)、太い横線は中央値です。箱が狭いほどメンバーがそろっていて信頼度が高いことを表します。アンサンブルのばらつきは小さめに出やすく、実際の誤差は箱より広くなります。",
     ],
-    "還沒有 5 小時以前的預報可以比較。預設地點每 6 小時更新一次,之後這裡會列出每一天的預報改了多少。": [
-        "There's no forecast from 5 or more hours ago to compare yet. Default places update every 6 hours; after that, this shows how much each day's forecast has changed.",
-        "比較できる5時間以上前の予報がまだありません。既定の地点は6時間ごとに更新され、その後ここに各日の予報がどれだけ変わったかを表示します。",
+    "還沒有 5 小時以前的預報可以比較。預設地點大約每 3 到 4 小時更新一次,之後這裡會列出每一天的預報改了多少。": [
+        "There's no forecast from 5 or more hours ago to compare yet. Default places update about every 3 to 4 hours; after that, this shows how much each day's forecast has changed.",
+        "比較できる5時間以上前の予報がまだありません。既定の地点はおよそ3〜4時間ごとに更新され、その後ここに各日の予報がどれだけ変わったかを表示します。",
     ],
     # 不確定性
     "時段": ["Period", "期間"],
@@ -523,6 +553,8 @@ FIXED: dict[str, list[str]] = {
     # 危害類型
     "低壓或熱帶系統": ["Low or tropical system", "低気圧・熱帯擾乱"],
     "較大雨勢": ["Heavier rain", "強めの雨"],
+    "較大雪勢": ["Heavier snow", "強めの雪"],
+    "強低壓": ["Deep low", "発達した低気圧"],
     "雷雨": ["Thunderstorms", "雷雨"],
     "日夜溫差大": ["Big day–night swing", "大きな寒暖差"],
     "大氣不穩定(K 指數 30 以上或 CAPE 1000 J/kg 以上)又有舉升條件,降雨時可能伴隨雷擊與短時強降雨。": [
@@ -563,6 +595,13 @@ FIXED: dict[str, list[str]] = {
     ],
 }
 
+# 上面(與 i18n.EXACT)的這些句子,會下雪的地點把「雨」換成雪、降水再用:開頭相符的都補上雪的版本(見 precip.expand)
+VARIES = (
+    "降雨機率", "雨量 mm", "各時段降雨機率", "每日雨量的", "一天之內:", "直條的上端", "幾乎沒有雨量", "氣溫是所有成員的中位數", "每格依序是", "上圖紅色",
+    "信心度由四件事", "這一週沒有", "這一週各地都沒有", "選的地點這一週都沒有", "降雨:有對", "誤差是預報減實際", "沒有明顯降雨", "雲多、降雨",
+    "大雨", "較大雨勢", "低層風強且潮濕", "中層乾燥", "槽前吹", "高層輻散不明顯", "低層舉升與高層", "只有低層的弱舉升", "低層有舉升", "高層有利上升", "高低層都沒有",
+)
+
 # --------------------------------------------------------------------------- #
 # 瀏覽器裡才出現的訊息(搜尋、重算、比較表、更新提示)
 # --------------------------------------------------------------------------- #
@@ -581,7 +620,6 @@ MESSAGES: dict[str, list[str]] = {
     "至少要選一個地點。": ["Select at least one place.", "地点を1つ以上選んでください。"],
     "再試一次": ["Try again", "もう一度"],
     "正在整理比較表。": ["Building the comparison table.", "比較表を作成中です。"],
-    "(可能是雪)": [" (may be snow)", "(雪の可能性)"],
     "背景高度:地面": ["Background: ground level", "背景の高さ:地上"],
 }
 
@@ -598,6 +636,15 @@ ADVICE: dict[str, list[str]] = {
     "打雷時避免待在空曠處": ["stay out of open areas if there's thunder", "雷が鳴ったら開けた場所を避けて"],
     "明顯變涼,加件外套": ["noticeably cooler, so add a jacket", "ぐっと涼しくなるので上着を1枚"],
     "早晚偏冷,注意保暖": ["chilly mornings and evenings, so keep warm", "朝晩は冷えるので暖かく"],
+    "整天偏冷,注意保暖": ["cold all day, so keep warm", "一日中寒いので暖かく"],
+    "早晚在冰點以下,注意保暖和路面結冰": ["below freezing in the morning and evening, so keep warm and watch for ice", "朝晩は氷点下になるので防寒と路面の凍結に注意"],
+    "整天在冰點以下,注意保暖和路面結冰": ["below freezing all day, so keep warm and watch for ice", "一日中氷点下なので防寒と路面の凍結に注意"],
+    "明顯變冷,多穿一層": ["much colder, so add a layer", "ぐっと寒くなるのでもう1枚重ね着を"],
+    "出門穿防滑的鞋子": ["wear shoes with good grip", "滑りにくい靴で外出を"],
+    "可能下雪,穿防滑的鞋子": ["snow is possible, so wear shoes with good grip", "雪の可能性があるので滑りにくい靴を"],
+    "偶爾飄雪,不太影響外出": ["the odd flurry, but little effect on plans", "雪がちらつく程度で外出への影響は小さい"],
+    "留意積雪影響交通": ["watch for snow disrupting travel", "積雪による交通への影響に注意"],
+    "路面濕滑要小心": ["take care on wet, slippery roads", "ぬれた路面での転倒に注意"],
     "天氣炎熱,注意防曬和補充水分": ["hot, so use sun protection and drink water", "暑いので日焼け対策と水分補給を"],
     "日夜溫差大,採洋蔥式穿法": ["big day–night swing, so dress in layers", "寒暖差が大きいので重ね着を"],
     "風大,騎車和海邊活動要小心": ["windy, so take care on two wheels and by the sea", "風が強いのでバイクや海辺では注意"],
@@ -650,6 +697,7 @@ TEMPLATES: dict[str, list[str] | dict[str, list[str]]] = {
     "date": ["{0} ({1})", "{0}({1})"],
     "sep": [", ", "、"],
     "to": ["–", "〜"],
+    "til": [" to ", "〜"],  # 有負數的範圍:-6 to -4
     "semi": ["; ", "；"],
     "then": [", then ", "、その後"],
     "turn": [" then ", "のち"],
@@ -696,12 +744,14 @@ TEMPLATES: dict[str, list[str] | dict[str, list[str]]] = {
     "confn": ["{0} ({1})", "{0}({1})"],
     "confis": ["Confidence: {0}", "信頼度:{0}"],
     "pop": ["Rain chance {0}", "降水確率 {0}"],
-    "dry": ["Mostly dry, up to {0} mm", "ほぼ降らない、多くて{0} mm"],
-    "about": ["About {0} mm, up to {1}", "約{0} mm、多くて{1}"],
+    "dry": ["Mostly dry, up to {0}", "ほぼ降らない、多くて{0}"],
+    "about": ["About {0}, up to {1}", "約{0}、多くて{1}"],
+    "amtsnow": ["{0} (snow\u00a0{1}\u00a0cm)", "{0}(雪\u00a0{1}\u00a0cm)"],  # 括號裡不斷行
     # 替代情境
     "main": ["{0} (main)", "{0}(主)"],
     "share": ["{0} ({1}% of members)", "{0}(メンバーの{1}%)"],
-    "wetsc": ["Rain, about {0}–{1} mm", "雨、降水量は約{0}〜{1} mm"],
+    "wetsc": ["{0}, about {1}", "{0}、降水量は約{1}"],
+    "snowsc": ["{0}, about {1}", "{0}、降雪量は約{1}"],
     "cool": ["High only about {0}°C", "最高気温は約{0}°Cどまり"],
     "warm": ["High about {0}°C", "最高気温は約{0}°C"],
     "right": ["{0} turns out right", "{0}の予報どおりになる"],
@@ -715,7 +765,7 @@ TEMPLATES: dict[str, list[str] | dict[str, list[str]]] = {
     "magree": ["Models agree", "各モデルが一致"],
     "mone": ["Only one model; nothing to compare", "モデルが1つだけで比較できない"],
     # 信心度的理由
-    "rspread": ["members' highs spread out ({0}–{1}°C)", "メンバーの最高気温がばらつく({0}〜{1}°C)"],
+    "rspread": ["members' highs spread out ({0}°C)", "メンバーの最高気温がばらつく({0}°C)"],
     "rtgap": ["models' highs differ by {0}°C", "モデル間で最高気温が{0}°C違う"],
     "rpgap": ["models' rain chances differ by {0} points", "モデル間で降水確率が{0}ポイント違う"],
     "rpop": ["unclear whether it will rain (rain chance {0}%)", "雨が降るか不明確(降水確率{0}%)"],
@@ -730,7 +780,8 @@ TEMPLATES: dict[str, list[str] | dict[str, list[str]]] = {
     "watch": ["Watch for {0}. ", "{0}に注意。"],
     "watchitem": ["{1} on {0}", "{0}の{1}"],
     "weakest": ["Least certain: {0}.", "最も不確かなのは{0}。"],
-    "hlt": ["Temperature: highs {0}–{1}°C, warmest {2}, coolest {3}; lowest on {4} at about {5}°C.", "気温:最高気温は{0}〜{1}°C、最も暖かいのは{2}、最も涼しいのは{3}。最低気温は{4}の約{5}°C。"],
+    "hlt": ["Temperature: highs {0}°C, warmest {1}, coolest {2}; lowest on {3} at about {4}°C.", "気温:最高気温は{0}°C、最も暖かいのは{1}、最も涼しいのは{2}。最低気温は{3}の約{4}°C。"],
+    "hltc": ["Temperature: highs {0}°C, warmest {1}, coldest {2}; lowest on {3} at about {4}°C.", "気温:最高気温は{0}°C、最も暖かいのは{1}、最も寒いのは{2}。最低気温は{3}の約{4}°C。"],
     "hlswing": ["Big changes: {0} (vs. the day before).", "大きな変化:{0}(前日比)。"],
     "hldown": ["{0} down {1}°C", "{0} {1}°C下降"],
     "hlup": ["{0} up {1}°C", "{0} {1}°C上昇"],
@@ -739,6 +790,7 @@ TEMPLATES: dict[str, list[str] | dict[str, list[str]]] = {
     "hlmaybe": ["{0} possible", "{0} 雨の可能性"],
     "hldry": ["{0} mostly dry", "{0} おおむね雨なし"],
     "hlheavy": ["Heavy-rain risk: chance of 50 mm or more in a day {0}.", "大雨リスク:日降水量50 mm以上の確率 {0}。"],
+    "hlsnow": ["Heavy-snow risk: chance of 15 cm or more in a day {0}.", "大雪リスク:日降雪量15 cm以上の確率 {0}。"],
     "hlwind": ["Strong wind: windy on {0}.", "強風:{0}は風が強い。"],
     # 模式與系集、地點頁的說明
     "members": ["{0} {1} members", "{0} {1}メンバー"],
@@ -747,8 +799,8 @@ TEMPLATES: dict[str, list[str] | dict[str, list[str]]] = {
         "{0}。各アンサンブルの重みの合計は同じで、メンバーが多いものが少ないものを押し切ることはありません。ECMWF と AIFS は同じセンターのモデルなので、GEFS とよりも同時に外れやすくなります。",
     ],
     "elev": [
-        "Model grid elevation {0} m. The further this is from the real elevation, the larger the temperature error.",
-        "モデル格子点の標高 {0} m。実際の地点との標高差が大きいほど、気温の誤差が大きくなります。",
+        "Temperatures are adjusted to this place's elevation of {0} m. Where the terrain rises steeply, hilltops and valleys can differ by several degrees.",
+        "気温はこの地点の標高 {0} m に合わせて補正しています。周辺の高低差が大きい所では、山の上とふもとで数度違うことがあります。",
     ],
     "grid": [
         "Forecast taken from the nearest model grid point ({0}; grid spacing about 25 km, so neighbouring towns get similar results), combining {1} ensemble members (the same set of models run {1} times).",
@@ -796,16 +848,17 @@ TEMPLATES: dict[str, list[str] | dict[str, list[str]]] = {
     "tpop6": ["Rain chance {0}% (≥{2} mm within {1} h)", "降水確率 {0}%({1}時間に{2} mm以上)"],
     "theavy": ["≥{0} mm (umbrella) {1}%, ≥{2} mm (heavy) {3}%", "{0} mm以上(傘が必要){1}%、{2} mm以上(強い雨){3}%"],
     "theavy1": ["≥{0} mm (umbrella) {1}%", "{0} mm以上(傘が必要){1}%"],
-    "tamt": ["Median rain {0} mm, wet case {1} mm", "降水量の中央値 {0} mm、多い場合 {1} mm"],
-    "ttemp": ["Temperature {0}°C (range {1}–{2})", "気温 {0}°C(範囲 {1}〜{2})"],
-    "thi": ["High {0}°C (10–90% range {1}–{2})", "最高 {0}°C(10〜90%の範囲 {1}〜{2})"],
-    "tlo": ["Low {0}°C (range {1}–{2})", "最低 {0}°C(範囲 {1}〜{2})"],
-    "tpopamt": ["Rain chance {0}%, median {1} mm, wet case {2} mm", "降水確率 {0}%、降水量の中央値 {1} mm、多い場合 {2} mm"],
-    "tdist": ["{0}: median {1}°C, half of members {2}–{3}, 80% {4}–{5}", "{0}:中央値 {1}°C、半数のメンバーが{2}〜{3}、8割が{4}〜{5}"],
+    "amt": {"雨量": ["rain", "降水量"], "降雪量": ["snowfall", "降雪量"], "降水量": ["precipitation", "降水量"]},
+    "tamt": ["Median {0} {1}, wet case {2}", "{0}の中央値 {1}、多い場合 {2}"],
+    "ttemp": ["Temperature {0}°C (range {1})", "気温 {0}°C(範囲 {1})"],
+    "thi": ["High {0}°C (10–90% range {1})", "最高 {0}°C(10〜90%の範囲 {1})"],
+    "tlo": ["Low {0}°C (range {1})", "最低 {0}°C(範囲 {1})"],
+    "tpopamt": ["Rain chance {0}%, median {1} {2}, wet case {3}", "降水確率 {0}%、{1}の中央値 {2}、多い場合 {3}"],
+    "tdist": ["{0}: median {1}°C, half of members {2}, 80% {3}", "{0}:中央値 {1}°C、半数のメンバーが{2}、8割が{3}"],
     "hi": ["High", "最高気温"],
     "lo": ["Low", "最低気温"],
     "tpop1": ["Rain chance {0}% (share of members with ≥1 mm in the day)", "降水確率 {0}%(日降水量1 mm以上のメンバーの割合)"],
-    "tamtd": ["Median rain {0} mm, half of members {1}–{2}, wet case {3}", "降水量の中央値 {0} mm、半数のメンバーが{1}〜{2}、多い場合 {3}"],
+    "tamtd": ["Median {0} {1} mm, half of members {2}–{3}, wet case {4}", "{0}の中央値 {1} mm、半数のメンバーが{2}〜{3}、多い場合 {4}"],
     "tsky": ["{0}, high {1}°C, low {2}°C", "{0}、最高 {1}°C、最低 {2}°C"],
     "tpopc": ["Rain chance {0}%, confidence {1}", "降水確率 {0}%、信頼度{1}"],
 }
@@ -874,7 +927,7 @@ PHRASES: list[list[str]] = [
     ["槽後", "Behind trough", "谷の後面"],
     ["平直", "Zonal", "ほぼ東西流"],
     ["副熱帶高壓籠罩", "Subtropical high", "亜熱帯高気圧"],
-    ["各模式的降雨機率差很多:看下一次更新時,它們是否往同一個方向靠攏(見「模式」分頁的預報趨勢)。", "Models differ sharply on rain probability—watch next run for convergence (see Models tab).", "モデル間で降水確率の差が大きく、次回更新で収束するか注目（モデルタブ参照）。"],
+    ["各模式的降雨機率差很多:看下一次更新時,它們是否往同一個方向靠攏(見「模式與系集」分頁的預報趨勢)。", "Models differ sharply on rain probability—watch next run for convergence (see Models tab).", "モデル間で降水確率の差が大きく、次回更新で収束するか注目（モデルタブ参照）。"],
     ["提早或延後,降雨的時段會跟著移動。", "earlier or later timing will shift the rain window accordingly.", "通過が前後すると雨の時間帯もずれます。"],
     ["之後的降溫幅度取決於冷空氣有多厚。", "subsequent cooling depends on cold-air depth.", "通過後の冷え込み幅は寒気の厚さに左右されます。"],
     ["這條線退開,天氣才會轉變。", "weather changes once this contour retreats.", "このラインが後退すると天気が変化します。"],

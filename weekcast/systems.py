@@ -31,7 +31,8 @@ BY_SUFFIX = {s.suffix: s for s in SYSTEMS}
 DAILY_VARS = (
     "temperature_2m_max",
     "temperature_2m_min",
-    "precipitation_sum",
+    "precipitation_sum",  # mm,雪也換算成水算在內
+    "snowfall_sum",  # cm,用來分辨雨和雪(見 precip.py)
     "wind_speed_10m_max",
     "wind_gusts_10m_max",
     "cloud_cover_mean",
@@ -80,4 +81,4 @@ WE_OFFSETS = tuple(range(-40, 41, 5))  # 經度偏移(度)
 NS_OFFSETS = tuple(o for o in range(-20, 21, 5) if o)  # 緯度偏移(度),不含測站本身
 
 # --- 時段預報(每 3 小時一筆的地面資料)---------------------------------------
-PERIOD_VARS = ("temperature_2m", "precipitation", "cloud_cover")
+PERIOD_VARS = ("temperature_2m", "precipitation", "snowfall", "cloud_cover")

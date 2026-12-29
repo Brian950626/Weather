@@ -20,7 +20,8 @@ from .analysis import DayForecast
 
 MIN_AGE = timedelta(hours=5)  # 全球模式約每 6 小時更新一次,太近的紀錄是同一次起報
 MAX_AGE = timedelta(days=3)
-KEEP = 40
+KEEP_AGE = timedelta(days=15)  # 校驗往回看 8 天的實際狀況,最遠比到那一天的 6 天前報的
+KEEP = 80  # 最近 3 天每一次都留、之前每天一筆,正常約 35 筆;這是上限
 TREND_RUNS = 3  # 看趨勢時最多往回看幾次起報
 # (每次修正至少要多大才算數, 來回擺盪時每次至少要多大)
 TREND_STEPS = {"pop": (0.10, 0.15), "tmax": (1.0, 1.5)}
@@ -80,13 +81,8 @@ def snapshot(forecast: list[DayForecast], now: datetime) -> dict:
     }
 
 
-def extend(rows: list[dict], forecast: list[DayForecast], now: datetime, keep: int = KEEP) -> list[dict]:
-    """在紀錄後面加上這次的摘要,只留最近 keep 筆。"""
-    return [*rows, snapshot(forecast, now)][-keep:]
-
-
-def _earlier_runs(rows: list[dict], now: datetime) -> list[tuple[datetime, dict]]:
-    """可以拿來比較的先前起報,由新到舊;彼此至少相隔 MIN_AGE,才是不同次的模式起報。"""
+def _dated(rows: list[dict]) -> list[tuple[datetime, dict]]:
+    """格式正確的紀錄與它的時間,由舊到新。"""
     dated = []
     for row in rows:
         try:
@@ -95,10 +91,28 @@ def _earlier_runs(rows: list[dict], now: datetime) -> list[tuple[datetime, dict]
                 at = at.replace(tzinfo=timezone.utc)
         except (KeyError, TypeError, ValueError):
             continue
-        if isinstance(row.get("days"), dict):
+        if isinstance(row.get("days"), dict) and row["days"]:
             dated.append((at, row))
+    return sorted(dated, key=lambda item: item[0])
+
+
+def extend(rows: list[dict], forecast: list[DayForecast], now: datetime, keep: int = KEEP) -> list[dict]:
+    """在紀錄後面加上這次的摘要。
+
+    最近 3 天每一次都留著(看預報趨勢用);更早的,同一天起報的只留最後一次(校驗只用到那一次)。
+    這樣不管多久更新一次,都留得住校驗要用的半個月。
+    """
+    kept: dict[str, dict] = {}
+    for at, row in _dated(rows):
+        if now - at <= KEEP_AGE:
+            kept[row["at"] if now - at <= MAX_AGE else min(row["days"])] = row
+    return [*kept.values(), snapshot(forecast, now)][-keep:]
+
+
+def _earlier_runs(rows: list[dict], now: datetime) -> list[tuple[datetime, dict]]:
+    """可以拿來比較的先前起報,由新到舊;彼此至少相隔 MIN_AGE,才是不同次的模式起報。"""
     picked, reference = [], now
-    for at, row in sorted(dated, key=lambda item: item[0], reverse=True):
+    for at, row in reversed(_dated(rows)):
         if reference - at >= MIN_AGE and now - at <= MAX_AGE:
             picked.append((at, row))
             reference = at

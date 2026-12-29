@@ -21,6 +21,8 @@ from __future__ import annotations
 import argparse
 import html
 import json
+import math
+import re
 import sys
 import zipfile
 from dataclasses import asdict
@@ -28,11 +30,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from . import analysis, briefing, client, history, i18n, periods, plain, report, upper, verify
+from . import precip as pt
 from .cities import CITIES
+from .fmt import num, signed, span
 from .towns import TOWNS
 
 DEFAULT_PLACES = ("枋寮", "台北", "台中", "高雄", "花蓮")
-KEEP_RUNS = 40  # data.json 裡每個地點保留幾次執行的摘要(每 6 小時一次,約 10 天,校驗要用)
 REPO_URL = "https://github.com/Brian950626/Weather"
 TYPHOON_URL = "https://lkt0713.github.io/Typhoon-Forecast/"
 ORDINALS = "一二三四五六七八九"
@@ -49,12 +52,12 @@ FONTS = "https://fonts.googleapis.com/css2?family=LXGW+WenKai+TC:wght@400;700&di
 
 # 配色取自手繪天氣圖的習慣:降雨區塗綠、暖色用紅、冷色用藍、槽線用褐色。
 CSS = """
-:root{--paper:#f1f4f1;--sheet:#fcfdfb;--ink:#17201c;--ink2:#44524b;--muted:#69766e;--line:#d3dbd5;--r:8px;--shadow:0 1px 2px rgba(23,32,28,.05),0 6px 18px -12px rgba(23,32,28,.16);
---sun:#e39a0c;--cloud:#a9b6af;--cloud-dark:#6d7a73;--rain:#2c7a57;--rain-soft:#d2e7da;--rain-mid:#8fc4a8;--warm:#bf4226;--warm-soft:#f3d8ce;--cold:#2a5ca6;--cold-soft:#d5e0f1;--ochre:#8a5f12;--ochre-soft:#f0e4c6;
+:root{--paper:#f1f4f1;--sheet:#fcfdfb;--ink:#17201c;--ink2:#44524b;--muted:#5f6c64;--line:#d3dbd5;--r:8px;--shadow:0 1px 2px rgba(23,32,28,.05),0 6px 18px -12px rgba(23,32,28,.16);
+--sun:#e39a0c;--cloud:#a9b6af;--cloud-dark:#6d7a73;--rain:#2c7a57;--rain-soft:#d2e7da;--rain-mid:#8fc4a8;--snow:#4d8acb;--warm:#bf4226;--warm-soft:#f3d8ce;--cold:#2a5ca6;--cold-soft:#d5e0f1;--ochre:#8a5f12;--ochre-soft:#f0e4c6;
 --kai:"LXGW WenKai TC","BiauKai","DFKai-SB","Kaiti TC",KaiTi,serif;
 --sans:system-ui,-apple-system,"PingFang TC","Microsoft JhengHei","Noto Sans TC",sans-serif}
 @media (prefers-color-scheme:dark){:root{--paper:#121815;--sheet:#1a221e;--ink:#e8eee9;--ink2:#b9c5bd;--muted:#93a198;--line:#2f3a34;--shadow:0 1px 2px rgba(0,0,0,.25),0 8px 20px -12px rgba(0,0,0,.5);
---sun:#f3c04a;--cloud:#a3b1a9;--cloud-dark:#70807a;--rain:#5dbf93;--rain-soft:#1f4a37;--rain-mid:#3a7f61;--warm:#f08462;--warm-soft:#5a2a1d;--cold:#7fa8ea;--cold-soft:#22375c;--ochre:#d8ae55;--ochre-soft:#4a3a16}}
+--sun:#f3c04a;--cloud:#a3b1a9;--cloud-dark:#70807a;--rain:#5dbf93;--rain-soft:#1f4a37;--rain-mid:#3a7f61;--snow:#a9cdf5;--warm:#f08462;--warm-soft:#5a2a1d;--cold:#7fa8ea;--cold-soft:#22375c;--ochre:#d8ae55;--ochre-soft:#4a3a16}}
 *{box-sizing:border-box}
 html{scroll-padding-top:60px}
 body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.7 var(--sans);font-variant-numeric:tabular-nums}
@@ -93,10 +96,12 @@ thead th{font-weight:600;color:var(--ink2);border-bottom:2px solid var(--ink);wh
 tbody th{font-weight:600;white-space:nowrap}
 tbody tr:last-child>*{border-bottom:0}
 table.tight td,table.tight th,table.models td:not(:last-child){white-space:nowrap}
-table.models td:last-child{min-width:16em}
-table.zone td{white-space:nowrap}
+table:is(.tight,.days) :is(td,th){padding-left:9px;padding-right:9px}table.days td{word-break:keep-all}table.days :is(td:nth-child(4),td:nth-child(5),td:last-child){white-space:nowrap}
+table.models td:last-child{min-width:16em}.lb{display:none}.hazards td{word-break:keep-all}
+table.zone td,table.conf2 td:nth-child(2){white-space:nowrap}
 td small,th small{color:var(--ink2);font-size:13px}
 caption{caption-side:bottom;text-align:left;color:var(--ink2);font-size:13px;padding:8px 12px 0}
+.scroll caption{position:sticky;left:0;box-sizing:border-box;max-width:calc(100vw - 28px)}
 .wx{font-family:var(--kai);font-weight:700;font-size:16px}
 .ribwrap{overflow-x:auto;margin:6px 0 8px}
 .ribbon{display:grid;grid-template-columns:repeat(var(--n),minmax(98px,1fr));min-width:calc(var(--n)*98px);background:var(--sheet);border:1px solid var(--line);border-radius:var(--r);overflow:hidden;box-shadow:var(--shadow)}
@@ -125,7 +130,9 @@ details.nums dt{font-weight:600;color:var(--ink);white-space:nowrap}details.nums
 .stage:not(.s1),.d:not(.d1){border-left:1px solid var(--line)}
 .d{padding:10px 6px 12px;display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center}
 .d b{font-size:15px;white-space:nowrap}.d b span{color:var(--muted);font-weight:400;margin-left:3px}
-.d .wx{min-height:1.7em}
+.d .wx{min-height:1.7em}.d .wx,.d .pop,.d .conf em,table.days td{text-wrap:balance}.stage small.say{text-wrap:pretty}
+/* 每一欄的日期、天氣、溫度、降雨對齊同一列:有的日子用語要兩行(英文常見)時,溫度條和雨量條的高低才能互相比較 */
+@supports (grid-template-rows:subgrid){@media (min-width:761px){.d{display:grid;grid-template-rows:subgrid;grid-row:2/span 6;align-items:start;justify-items:center}}}
 .tcol{height:100px;display:flex;flex-direction:column;align-items:center;font-size:14px;line-height:1.45}
 .tcol s{display:block;min-height:0}
 .tcol i{display:block;width:10px;min-height:6px;border-radius:99px;background:linear-gradient(var(--warm),var(--cold))}
@@ -161,7 +168,7 @@ details.nums dt{font-weight:600;color:var(--ink);white-space:nowrap}details.nums
 #q{font:inherit;font-size:14px;padding:5px 11px;border:1px solid var(--line);border-radius:6px;background:var(--sheet);color:var(--ink);width:265px}
 #find>button{font:inherit;font-size:14px;padding:5px 14px;border:1px solid var(--ink);border-radius:6px;background:var(--ink);color:var(--sheet);cursor:pointer;white-space:nowrap}
 #fmsg{font-size:13.5px;color:var(--ink2);flex-basis:100%}#hits{display:flex;flex-wrap:wrap;gap:6px;flex-basis:100%}
-[hidden]{display:none!important}
+[hidden],#fmsg:empty,#hits:empty,#addmsg:empty,#addhits:empty{display:none!important}
 /* 總覽:自選比較的地點(精簡單排工具列,讓一覽表升到首屏) */
 .pick{display:none;margin:2px 0 14px;padding:10px 14px;background:var(--sheet);border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--shadow)}.js .pick{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
 .pick-h{margin:0;font-size:14px;font-weight:600;color:var(--ink2);white-space:nowrap}.pick-h small{display:none}
@@ -214,7 +221,7 @@ table.glance{border-collapse:separate;border-spacing:0;background:var(--sheet);b
 .glance small{display:block;font-size:12px;color:var(--muted)}
 .glance td.today,.glance th.today{background:color-mix(in srgb,var(--rain-soft) 32%,transparent)}
 .why{display:grid;gap:6px;margin:10px 0}
-.why-row{display:grid;grid-template-columns:5.2em 1fr;gap:4px 14px;align-items:start;padding:10px 0;border-top:1px solid var(--line)}
+.why-row{display:grid;grid-template-columns:6.6em 1fr;gap:4px 14px;align-items:start;padding:10px 0;border-top:1px solid var(--line)}
 .why-row>a{font-family:var(--kai);font-weight:700;font-size:17px;text-decoration:none;padding-top:6px}
 .why ol{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px}
 .why li{margin:0;padding:9px 12px;border:1px solid var(--line);border-left:4px solid var(--ochre);background:var(--sheet);border-radius:6px;font-size:14.5px;box-shadow:var(--shadow)}
@@ -235,9 +242,12 @@ ul.texts li{margin:0;padding:7px 0;border-top:1px solid var(--line)}ul.texts li:
 .ico.live .rain line{animation:fall 1.1s linear infinite}
 .ico.live .rain line:nth-child(2){animation-delay:-.4s}.ico.live .rain line:nth-child(3){animation-delay:-.75s}
 .ico.live .rain line:nth-child(4){animation-delay:-.2s}.ico.live .rain line:nth-child(5){animation-delay:-.6s}
+.ico.live .snow path{animation:drift 3s linear infinite}
+.ico.live .snow g:nth-child(2n) path{animation-delay:-1.1s}.ico.live .snow g:nth-child(3n) path{animation-delay:-2s}
 @keyframes spin{to{transform:rotate(360deg)}}
 @keyframes bob{from{transform:translateX(-1.2px)}to{transform:translateX(1.2px)}}
 @keyframes fall{0%{transform:translateY(-4px);opacity:0}25%{opacity:1}80%{opacity:1}100%{transform:translateY(5px);opacity:0}}
+@keyframes drift{0%{transform:translate(-1px,-4px);opacity:0}25%,75%{opacity:1}50%{transform:translate(1.4px,0)}100%{transform:translate(-1px,4px);opacity:0}}
 }
 @media (hover:hover){
 .d,.stg,.pd,.week,.glance td,.grid td.cell{transition:background-color .2s,box-shadow .25s}
@@ -251,12 +261,14 @@ ul.texts li{margin:0;padding:7px 0;border-top:1px solid var(--line)}ul.texts li:
 .hero.mild{--sky1:#a9c6dd;--sky2:#e6eef3;--hcloud:#f6f9fa}
 .hero.grey{--sky1:#9fb0ba;--sky2:#d8dfe2;--hill1:#93ab9d;--hill2:#5a8370;--hcloud:#e9eef0;--hdark:#aab6bc}
 .hero.wet{--sky1:#73858f;--sky2:#b9c5c9;--hill1:#7f978a;--hill2:#476f5d;--hcloud:#d3dbde;--hdark:#8d9aa1;--cap:#0e1a22}
+.hero.snow{--sky1:#8c9fb2;--sky2:#cfdae4;--hill1:#dbe5ec;--hill2:#f7fafc;--hcloud:#e6ecf1;--hdark:#b3c0ca}
 @media (prefers-color-scheme:dark){.hero{--sky1:#17354f;--sky2:#2c5878;--hill1:#2f5544;--hill2:#1c3a2d;--hcloud:#8fa3b1;--hdark:#5c6f7b;--cap:#f1f6f8}
 .hero.mild{--sky1:#1d3445;--sky2:#35536a}.hero.grey{--sky1:#232f37;--sky2:#3b4a54;--hcloud:#7f8f99;--hdark:#55646d}
-.hero.wet{--sky1:#1a242a;--sky2:#2f3d45;--hcloud:#6c7b84;--hdark:#48565e;--cap:#f1f6f8}}
+.hero.wet{--sky1:#1a242a;--sky2:#2f3d45;--hcloud:#6c7b84;--hdark:#48565e;--cap:#f1f6f8}
+.hero.snow{--sky1:#1c2936;--sky2:#3a4b5b;--hill1:#63788a;--hill2:#a3b7c6;--hcloud:#74879a;--hdark:#52636f}}
 .hero svg{position:absolute;inset:0;width:100%;height:100%;min-width:0}
 .bg3d{position:fixed;inset:0;width:100%;height:100%;z-index:-1;pointer-events:none;display:block}
-#altitude{position:fixed;left:14px;bottom:12px;z-index:4;font-size:12px;color:var(--muted);background:color-mix(in srgb,var(--sheet) 75%,transparent);
+#altitude{position:fixed;left:14px;bottom:12px;z-index:4;font-size:12px;color:var(--ink2);background:color-mix(in srgb,var(--sheet) 94%,transparent);border:1px solid var(--line);
 padding:2px 10px;border-radius:999px;pointer-events:none;opacity:0;transition:opacity .4s}
 #altitude.on{opacity:1}
 @media (max-width:760px){#altitude{bottom:64px;left:10px}}
@@ -270,6 +282,7 @@ padding:2px 10px;border-radius:999px;pointer-events:none;opacity:0;transition:op
 .hero .cl{fill:var(--hcloud);opacity:.92}.hero .cl.dk{fill:var(--hdark)}
 .hero .drop{stroke:color-mix(in srgb,var(--cold) 55%,var(--rain));stroke-width:1.5;stroke-linecap:round;opacity:.55}
 .hero .drop.far{stroke-width:1;opacity:.28}
+.hero .flake{fill:#fff;opacity:.95}.hero .flake.far{opacity:.6}
 .hero .hill,#land .hill{fill:var(--hill2)}.hero .hill.far,#land .hill.far{fill:var(--hill1)}
 .ls-far{fill:color-mix(in srgb,var(--hill1) 50%,var(--sky2))}.ls-mid{fill:var(--hill1)}.ls-near{fill:var(--hill2)}
 .ls-bld{fill:color-mix(in srgb,var(--hill2) 55%,#2f3d47)}.ls-sea{fill:color-mix(in srgb,var(--sky1) 55%,var(--hill1))}
@@ -301,10 +314,11 @@ opacity:calc(var(--k,1)*.6);transform:translateY(calc((1 - var(--k,1))*60%))}
 @keyframes ls-swell{from{opacity:.25;transform:translateX(-4px)}to{opacity:.85;transform:translateX(4px)}}
 }
 /* 橫幅文字加上柔和毛玻璃襯底,疊在深色斷崖或雨景上仍然清楚 */
-.hero .cap{position:absolute;left:18px;bottom:14px;display:grid;grid-template-columns:repeat(3,auto);align-items:baseline;gap:2px 12px;color:var(--ink);
+.hero .cap{position:absolute;left:18px;bottom:14px;display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 12px;box-sizing:border-box;color:var(--ink);
 background:color-mix(in srgb,var(--sheet) 76%,transparent);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);
 border:1px solid color-mix(in srgb,var(--sheet) 50%,var(--line));border-radius:var(--r);padding:8px 14px}
-.hero .cap .when{font-size:13px;font-weight:600;color:var(--ink2);grid-column:1/-1}
+/* 日期自己一行,而且不算進文字框的寬度;氣溫與機率放不下時整組換行,不從中間斷開 */
+.hero .cap .when{font-size:13px;font-weight:600;color:var(--ink2);width:0;min-width:100%;margin-right:-12px}.hero .cap :is(.t,.p){white-space:nowrap}
 .hero .cap b{font-family:var(--kai);font-size:32px;line-height:1.1}.hero .cap b small{font-size:15px;margin-left:4px}
 .hero .cap .t{font-size:24px;font-weight:700}.hero .cap .t i{font-style:normal;font-weight:400;font-size:17px;color:var(--ink2)}
 .hero .cap .p{font-size:14.5px;font-weight:600;color:var(--rain)}
@@ -321,11 +335,14 @@ svg text{font:12px var(--sans);fill:var(--muted)}
 svg .val{fill:var(--ink2)}svg .gridline{stroke:var(--line)}
 svg .hi{fill:var(--warm-soft);stroke:var(--warm)}svg .lo{fill:var(--cold-soft);stroke:var(--cold)}svg .rn{fill:var(--rain-soft);stroke:var(--rain)}
 svg .whi{stroke:var(--warm)}svg .wlo{stroke:var(--cold)}svg .wrn{stroke:var(--rain)}
-#tip{position:fixed;pointer-events:none;background:var(--ink);color:var(--sheet);padding:6px 10px;border-radius:6px;font-size:13px;line-height:1.5;white-space:pre;display:none;z-index:9}
+#tip{position:fixed;pointer-events:none;background:var(--ink);color:var(--sheet);padding:6px 10px;border-radius:6px;font-size:13px;line-height:1.5;white-space:pre-line;width:max-content;max-width:calc(100vw - 16px);display:none;z-index:9}
 .grid td.cell{position:relative;min-width:150px;white-space:nowrap;background:color-mix(in srgb,var(--rain-soft) var(--p,0%),transparent)}
 .grid td.cell b{font-size:15px}.grid td.cell span{color:var(--ink2);margin-left:6px}
-.grid td.cell .rn{font-size:13px;color:var(--ink2);margin-top:2px}.grid td.cell .rn strong{color:var(--ink)}
-.grid td.cell .hv{display:block;color:var(--rain);font-weight:600}
+.grid td.cell .rn{font-size:13px;color:var(--ink2);margin-top:2px}.grid td.cell .rn strong{color:var(--ink)}.grid td.cell .rn span{margin:0}
+/* 寬螢幕放不下時,雨量整組換到下一行、槽脊與高度兩欄換行,不讓最後幾欄(例如「晚上」)跑到畫面外 */
+@media (min-width:761px){.grid td.cell{min-width:0;white-space:normal}.grid td.cell .rn :is(strong,span){display:inline-block;white-space:nowrap}
+table.tight :is(td:nth-child(5),td:nth-child(6)){white-space:normal}}
+.grid td.cell .hv{display:block;color:color-mix(in srgb,var(--rain) 70%,var(--ink));font-weight:600}
 .grid td.cell>i{position:absolute;left:0;bottom:0;height:4px}
 #radar .bar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:10px}
 #rtime{font-size:14px;color:var(--ink2);margin-left:auto}
@@ -336,35 +353,45 @@ footer{color:var(--ink2);font-size:13px;margin-top:52px;padding-top:14px;border-
 @media (max-width:760px){
 h1{font-size:26px}.lede{font-size:19px}h2{font-size:20px}
 .top .in{padding:0 14px}main{padding:18px 14px 104px}
-#fresh{margin:0;padding:0 0 10px;flex-basis:100%}
+#fresh{order:1;flex:1 1 calc(100% - 140px);min-width:0;margin:0;padding:0 0 10px}#fxtoggle{order:1;flex:none;align-self:flex-start;margin:0 0 8px}.top .in{column-gap:12px}
 .nav{position:fixed;left:0;right:0;bottom:0;z-index:8;background:var(--sheet);border-top:2px solid var(--ink);justify-content:space-around;padding-bottom:env(safe-area-inset-bottom)}
 .nav a{flex:1;text-align:center;padding:9px 4px 11px;border-bottom:0;border-top:4px solid transparent;margin-top:-2px;font-size:15px}
 .nav a[aria-current=page]{border-top-color:var(--rain)}
-.placebar{gap:8px}#find,#addcmp{flex:1 1 100%;margin:0}#q,#addq{flex:1 1 0;width:auto}
+.placebar{gap:8px}#find,#addcmp{flex:1 1 100%;margin:0}#q,#addq{flex:1 1 0;width:auto;min-width:0}
 .reason dl{grid-template-columns:1fr}.reason dt{margin-top:6px}
 details.nums dl{grid-template-columns:1fr}details.nums dt{margin-top:6px}
 /* 手機:分頁列換行,不再往右捲到看不見;時間軸改成每天一列 */
+@media (max-width:359px){.brand{font-size:19px}}
 .tabs{position:static;flex-wrap:wrap;overflow:visible}.tabs button{padding:9px 10px 6px;font-size:15px}
-.ribbon{grid-template-columns:1fr;min-width:0}
+.ribbon{grid-template-columns:minmax(0,1fr);min-width:0}
 .stage{grid-column:auto!important;order:var(--o);border-left:0!important}
-.d{order:var(--o);display:grid;grid-template-columns:auto 1fr auto;grid-template-areas:"date wx temp" "pop pop conf" "per per per";align-items:center;gap:3px 10px;text-align:left;padding:9px 12px;border-left:0!important;border-bottom:1px solid var(--line)}
-.d b{grid-area:date;white-space:nowrap}.d .wx{grid-area:wx;min-height:0;font-weight:600;white-space:nowrap}
-.d .wx .ico{display:inline-block;width:28px;height:28px;margin:0 5px 0 0;vertical-align:-8px}.d .pop{grid-area:pop}
-.tcol{grid-area:temp;height:auto;flex-direction:row;gap:3px;font-size:15px}.tcol s,.tcol i,.rcol{display:none}
+/* 第一行:日期、天氣(字多就折行)、高低溫;第二行:機率、信心度(放不下再換行);最後一行:四個時段 */
+.d{order:var(--o);flex-flow:row wrap;gap:3px 10px;text-align:left;padding:9px 12px;border-left:0!important;border-bottom:1px solid var(--line)}
+.d::before{content:"";order:1;flex:0 0 100%;margin-bottom:-3px}
+.d .wx{display:flex;align-items:center;flex:1 1 0;min-width:0;min-height:0;font-weight:600}
+.d .wx .ico{width:28px;height:28px;margin:0 5px 0 0}.d .pop{order:2;flex:1 1 auto}
+.tcol{height:auto;flex-direction:row;gap:3px;font-size:15px}.tcol s,.tcol i,.rcol{display:none}
 .tcol span:last-of-type::before{content:"/ ";color:var(--muted)}
-.pcol{grid-area:per;gap:6px;justify-content:space-between;margin-top:2px}
+.pcol{order:3;flex:1 1 100%;gap:6px;justify-content:space-between}
 .pcol span{flex:1;width:auto;flex-direction:row;flex-wrap:wrap;justify-content:center;column-gap:4px;background:var(--rain-soft);border-radius:4px;padding:3px 0 0;overflow:hidden;position:relative}
 .pcol em{order:-1;width:auto;font-size:12px;color:var(--ink2)}.pcol b{font-size:13px;margin:0}.pcol b small{display:inline;font-size:11px}
 .pcol u{order:2;flex-basis:100%;height:4px;border:0;margin-top:3px}.pcol u i{height:100%!important;width:var(--w,0);min-height:0;background:linear-gradient(to right,var(--rain) var(--m,100%),var(--rain-mid) var(--m,100%))}
-.d .conf{grid-area:conf;flex-wrap:nowrap;justify-self:end}.d .conf em{flex-basis:auto;margin-left:5px}
+.d .conf{order:2;flex-wrap:nowrap;white-space:nowrap}.d .conf em{flex-basis:auto;margin-left:5px}
 .swipe{display:block}.wide{display:none}
 .hero[data-slim]{height:126px}
 .glance tbody th,.glance thead th:first-child{position:sticky;left:0;z-index:1;background:var(--sheet);box-shadow:1px 0 0 var(--line)}
 .glance td{min-width:76px}.glance tbody th{font-size:16px;padding-left:10px}
+/* 文字多的表格改成一筆一塊,欄名寫在每一行前面;數字表格不折行,左右捲時第一欄留在原位 */
+table.stack{display:flex;flex-direction:column}table.stack caption{display:block;order:1}table.stack thead{display:none}
+table.stack :is(tbody,tr,th,.lb){display:block}table.stack tr{padding:8px 0;border-bottom:1px solid var(--line)}table.stack tr:last-child{border-bottom:0}
+table.stack tbody :is(th,td){border:0;padding:1px 12px;white-space:normal}table.stack td{display:grid;grid-template-columns:6.6em minmax(0,1fr);gap:0 10px}
+table.text :is(td,th){padding-left:8px;padding-right:8px}table.text tbody th{white-space:normal;word-break:keep-all;min-width:4.6em}table.text td{min-width:6em}table.text td:nth-child(2){min-width:7em}table.days td{white-space:nowrap}
+table:not(.stack,.text,.glance) :is(tbody th,thead th:first-child){position:sticky;left:0;z-index:1}
+.moved table:not(.glance) :is(tbody th,thead th:first-child){background:var(--paper);box-shadow:1px 0 0 var(--line)}
 .why-row{grid-template-columns:1fr}.why-row>a{padding-top:0}
 .week{padding:14px 16px}.week .wh{font-size:20px}
 /* 手機橫幅把文字放左上角,讓底部的台北 101 與海岸風景完整露出來 */
-.hero{height:176px}.hero .cap{left:12px;top:12px;bottom:auto;padding:6px 11px;gap:2px 10px;max-width:calc(100% - 24px)}
+.hero{height:176px}.hero .cap{left:12px;top:12px;bottom:auto;padding:6px 11px;max-width:calc(100% - 24px)}
 .hero .cap b{font-size:23px}.hero .cap .t{font-size:18px}.hero .cap .p{font-size:13px}
 }
 @media (min-width:761px){.stg+.stg{border-left:1px solid var(--line)}}
@@ -386,7 +413,7 @@ function paint(){const list=secs();if(cur>=list.length||cur<0)cur=0;
   s.querySelectorAll('.tabs button').forEach(b=>b.setAttribute('aria-selected',b.dataset.tab===tab))});
  try{localStorage.setItem('place',cur)}catch(e){}
  links.forEach(a=>{if(a.dataset.page==='place')a.href='#/place/'+cur+'/'+tab});
- const s=list[cur];if(s&&s.dataset.pending&&parse().page==='place')compute(s)}
+ reach();const s=list[cur];if(s&&s.dataset.pending&&parse().page==='place')compute(s)}
 function route(){const r=parse();
  pages.forEach(s=>s.classList.toggle('on',s.dataset.page===r.page));
  links.forEach(a=>{if(a.dataset.page===r.page)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')});
@@ -400,13 +427,26 @@ window.addEventListener('hashchange',route);
 chips.addEventListener('click',e=>{const x=e.target.closest('.x');if(x){drop(x.parentElement);return}
  const b=e.target.closest('button[role=tab]');if(b)go('place',tabs().indexOf(b),tab)});
 document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('.tabs button');if(b)go('place',cur,b.dataset.tab)});
+// 鍵盤:左右方向鍵、Home、End 在分頁之間移動,Enter 打開;Delete 移除自己加入的地點
+document.addEventListener('keydown',e=>{const b=e.target.closest&&e.target.closest('[role=tablist] button');if(!b||e.ctrlKey||e.metaKey||e.altKey)return;
+ const all=[...b.parentElement.querySelectorAll('button')],i=all.indexOf(b),n=all.length;
+ const to={ArrowRight:(i+1)%n,ArrowLeft:(i+n-1)%n,Home:0,End:n-1}[e.key];
+ if(to!==undefined){e.preventDefault();all[to].focus()}
+ else if(e.key==='Delete'&&b.querySelector('.x')){e.preventDefault();drop(b);tabs()[cur].focus()}});
+// 螢幕放不下、要左右捲的表格可以用 Tab 鍵移過去,再用方向鍵捲(按下 Tab 的那一刻再量一次,換語言或轉方向後才正確)
+function reach(){document.querySelectorAll('.page.on .scroll,.page.on .ribwrap').forEach(s=>{
+ if(s.clientWidth&&s.scrollWidth>s.clientWidth+1)s.tabIndex=0;else s.removeAttribute('tabindex')})}
+document.addEventListener('keydown',e=>{if(e.key==='Tab')reach()});
+// 手機的表格往右捲之後,固定在左邊的第一欄才需要底色
+document.addEventListener('scroll',({target:t})=>{if(t.classList&&t.classList.contains('scroll'))t.classList.toggle('moved',t.scrollLeft>1)},{capture:true,passive:true});
 document.addEventListener('mousemove',e=>{const el=e.target.closest&&e.target.closest('[data-tip]');
 if(!el){tip.style.display='none';return}tip.textContent=el.dataset.tip;tip.style.display='block';
-tip.style.left=Math.min(e.clientX+14,innerWidth-tip.offsetWidth-8)+'px';tip.style.top=(e.clientY+14)+'px'});
+const w=document.documentElement.clientWidth,over=e.clientY+14+tip.offsetHeight>innerHeight-8;  // 靠近畫面底部時改放在游標上方
+tip.style.left=Math.max(8,Math.min(e.clientX+14,w-tip.offsetWidth-8))+'px';tip.style.top=Math.max(8,over?e.clientY-14-tip.offsetHeight:e.clientY+14)+'px'});
 
 // ---- 自動更新:定時檢查有沒有新的預報,有就重新載入,不必手動重新整理 ----
 const fresh=document.getElementById('fresh'),built=fresh.dataset.generated;
-const local=t=>new Date(t).toLocaleString('zh-TW',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false});
+const local=t=>new Date(t).toLocaleString('zh-TW',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});  // h23:午夜是 00:05,不是 24:05
 // 寫出資料是多久以前的;排程偶爾會延後或跳過,超過 9 小時就提醒內容可能過時
 function stampText(extra){const h=(Date.now()-new Date(built))/36e5,old=h>=9;
  const ago=h<1?'不到 1 小時前':'約 '+Math.round(h)+' 小時前';
@@ -480,16 +520,20 @@ function keep(list){try{localStorage.setItem('custom',JSON.stringify(list))}catc
 function addTab(name,lat,lon){
  const b=document.createElement('button');b.setAttribute('role','tab');b.dataset.custom='1';
  b.innerHTML=esc(name)+' <span class="x" title="移除" aria-label="移除">×</span>';chips.appendChild(b);
- const s=document.createElement('article');s.className='place';s.dataset.lat=lat;s.dataset.lon=lon;s.dataset.name=name;s.dataset.pending='1';
+ const s=document.createElement('article');s.className='place';s.dataset.custom='1';s.dataset.lat=lat;s.dataset.lon=lon;s.dataset.name=name;s.dataset.pending='1';
  s.innerHTML='<h1>'+esc(name)+'</h1><p class="wait"></p>';
  secs().pop().after(s);return tabs().length-1}
 function drop(b){const i=tabs().indexOf(b),s=secs()[i];keep(saved().filter(p=>!(p.name===s.dataset.name&&p.lat==s.dataset.lat)));
  const c=cmp();c.on=c.on.filter(n=>n!==s.dataset.name);keepCmp(c);
- b.remove();s.remove();drawChips();go('place',0,TABS[0])}
-// 同一個地點只算一次:地點分頁與總覽的比較共用同一份結果,3 小時內重新整理也不必重算
+ b.remove();s.remove();drawChips();if(i===cur)go('place',0,TABS[0]);else go('place',cur>i?cur-1:cur,tab)}
+// 地點列裡已經有的地點(同名,或像「屏東縣枋寮鄉」就是預設的「枋寮」)直接切過去,不再加一個一樣的分頁
+function known(name,lat,lon){const near=(s,d)=>Math.abs(s.dataset.lat-lat)<d&&Math.abs(s.dataset.lon-lon)<d,bare=name.replace(/[鄉鎮市區]$/,'');
+ return secs().findIndex(s=>s.dataset.name===name?near(s,.3):!s.dataset.custom&&bare.endsWith(s.dataset.name)&&near(s,.1))}
+// 同一個地點只算一次:地點分頁與總覽的比較共用同一份結果,3 小時內重新整理也不必重算(網站更新後,舊版畫的結果不再用)
+try{Object.keys(sessionStorage).forEach(k=>{if(/^(wk|ov):/.test(k)&&k!=='wk:scroll'&&!k.includes(built))sessionStorage.removeItem(k)})}catch(e){}
 // 進度訊息給最後一個在等這個地點的畫面(地點分頁或總覽)
 const done=new Map();
-function ensure(name,lat,lon,say){const k=name+'@'+(+lat).toFixed(3)+','+(+lon).toFixed(3);
+function ensure(name,lat,lon,say){const k=built+':'+name+'@'+(+lat).toFixed(3)+','+(+lon).toFixed(3);
  let e=done.get(k);if(e){if(say)e.say=say;return e.job}
  e={say};const tell=t=>{if(e.say)e.say(t)};
  e.job=(async()=>{
@@ -514,8 +558,8 @@ function explain(e){const t=String(e&&e.message||e);try{console.warn('weekcast:'
  if(/沒有可用|格式|回應/.test(t))return '這個地點沒有可用的預報資料。';
  return '發生預期外的狀況。'}
 function open(name,lat,lon){hits.innerHTML='';msg.textContent='';box.value='';
- const list=saved();if(!list.some(p=>p.name===name&&p.lat==lat)){list.push({name,lat,lon});keep(list)}
- const i=addTab(name,lat,lon);drawChips();go('place',i,TABS[0])}
+ let i=known(name,lat,lon);if(i<0){keep([...saved(),{name,lat,lon}]);i=addTab(name,lat,lon);drawChips()}
+ go('place',i,TABS[0])}
 // 先查內建的臺灣鄉鎮市區清單(不連網、一定是中文);查不到才問外部的地名服務
 const TOWNS=__TOWNS__,CITIES=__CITIES__,norm=t=>t.trim().replace(/臺/g,'台').replace(/\\s+/g,'');
 function localHits(text){const q=norm(text);if(!q)return [];const out=[];
@@ -540,7 +584,7 @@ async function lookup(q){const m=q.match(COORD);
   if(list.length)return {list:list.slice(0,6)}}catch(err){}
  try{const url='https://photon.komoot.io/api/?limit=8&lat=23.7&lon=121&q='+encodeURIComponent(q);
   // lang=default 讓地名用當地的文字,不跟著瀏覽器的語言變成英文;服務不接受這個參數時退回原本的查法
-  let r=await fetch(url+'&lang=default');if(!r.ok)r=await fetch(url);
+  let r=await fetch(url+'&lang=default').catch(()=>null);if(!r||!r.ok)r=await fetch(url);
   if(!r.ok)throw new Error(r.status);const d=await r.json();
   const seen=new Set(),out=[];
   for(const f of d.features||[]){const p=f.properties,[lon,lat]=f.geometry.coordinates;
@@ -640,9 +684,9 @@ async function applyCmp(){if(!ov||!OV)return;const {pre,cus}=chosen(),index={};s
   if(ov.dataset.mode==='custom'){ov.innerHTML=ORIGINAL;delete ov.dataset.mode}showPresets(pre.length?pre:OV.names);refreshOv();
   retry('無法加入比較:'+explain(e))}}
 function addCmp(name,lat,lon){addq.value='';addhits.innerHTML='';addmsg.textContent='';
- if(OV.names.includes(name)){const c=cmp();c.off=c.off.filter(n=>n!==name);keepCmp(c);drawChips();applyCmp();return}
- const list=saved();if(!list.some(p=>p.name===name&&p.lat==lat)){list.push({name,lat,lon});keep(list);addTab(name,lat,lon)}
- const c=cmp();if(!c.on.includes(name))c.on.push(name);keepCmp(c);drawChips();applyCmp()}
+ const at=known(name,lat,lon),c=cmp();if(at<0){keep([...saved(),{name,lat,lon}]);addTab(name,lat,lon)}else name=secs()[at].dataset.name;
+ if(OV.names.includes(name))c.off=c.off.filter(n=>n!==name);else if(!c.on.includes(name))c.on.push(name);
+ keepCmp(c);drawChips();applyCmp()}
 if(addf)searchBox(addf,addq,{hits:addhits,msg:addmsg},addCmp);
 drawChips();
 // 只有預設地點時馬上套用;有加入的地點時,等讀者真的看總覽頁才算,不在別頁偷偷下載分析程式
@@ -663,8 +707,8 @@ esc = html.escape
 # 天氣圖示
 # --------------------------------------------------------------------------- #
 
-# 像電視氣象的圖示:太陽、雲、雨滴。每種天氣用語對應一個圖示,文字仍然保留在旁邊,
-# 所以圖示只是輔助(讀屏軟體會略過)。雨滴用綠色,和全站「綠色代表降雨」一致。
+# 像電視氣象的圖示:太陽、雲、雨滴、雪花。每種天氣用語對應一個圖示,文字仍然保留在旁邊,
+# 所以圖示只是輔助(讀屏軟體會略過)。雨滴用綠色,和全站「綠色代表降雨」一致;雪花用冷色的藍。
 _CLOUD = "M13 34a8 8 0 0 1-.6-16A11 11 0 0 1 33.5 15 9.5 9.5 0 0 1 35 34z"
 _RAYS = "".join(
     f'<line x1="24" y1="5" x2="24" y2="9.5" transform="rotate({angle} 24 24)"/>' for angle in range(0, 360, 45)
@@ -677,6 +721,16 @@ _SUN = f'<g style="fill:var(--sun);stroke:var(--sun);stroke-width:3;stroke-linec
 def _drops(xs: list[float], length: float = 7, top: float = 33) -> str:
     return '<g class="rain" style="stroke:var(--rain);stroke-width:3.2;stroke-linecap:round">' + "".join(
         f'<line x1="{x}" y1="{top}" x2="{x - length * 0.35:.1f}" y2="{top + length}"/>' for x in xs
+    ) + "</g>"
+
+
+_FLAKE = "M0-3.6V3.6M-3.1-1.8L3.1 1.8M-3.1 1.8L3.1-1.8"
+
+
+def _flakes(*at: tuple[float, float]) -> str:
+    """六角的雪花;位置放在外層 <g>,動畫只動裡面的 path。"""
+    return '<g class="snow" style="fill:none;stroke:var(--snow);stroke-width:1.9;stroke-linecap:round">' + "".join(
+        f'<g transform="translate({x} {y})"><path d="{_FLAKE}"/></g>' for x, y in at
     ) + "</g>"
 
 
@@ -699,6 +753,15 @@ ICON_SHAPES = {
     "rain-maybe": _cloud("dk", 0.95, 1, -5) + _drops([19, 30], 7),
     "rain": _cloud("dk", 0.95, 1, -5) + _drops([15, 24, 33], 8),
     "heavy-rain": _cloud("dk", 0.95, 1, -5) + _drops([12, 19, 26, 33, 40], 10),
+    "sun-snow": _SMALL_SUN + _cloud("cl", 0.8, 9, 4) + _flakes((21, 40), (33, 40)),
+    "cloud-snow": _cloud("cl", 0.95, 1, -5) + _flakes((18, 37), (30, 37)),
+    "snow-maybe": _cloud("dk", 0.95, 1, -5) + _flakes((18, 37), (30, 37)),
+    "snow": _cloud("dk", 0.95, 1, -5) + _flakes((12, 36), (24, 38), (36, 36)),
+    "heavy-snow": _cloud("dk", 0.95, 1, -5) + _flakes((10, 34), (24, 34), (38, 34), (17, 43), (31, 43)),
+    "sleet-light": _cloud("cl", 0.95, 1, -5) + _drops([19], 7) + _flakes((31, 37)),
+    "sleet-maybe": _cloud("dk", 0.95, 1, -5) + _drops([19], 7) + _flakes((31, 37)),
+    "sleet": _cloud("dk", 0.95, 1, -5) + _drops([14, 38], 8) + _flakes((25, 38)),
+    "heavy-sleet": _cloud("dk", 0.95, 1, -5) + _drops([10, 26, 42], 9) + _flakes((16.5, 38), (32.5, 38)),
 }
 # 天氣用語(analysis.describe_sky 的輸出)→ 圖示
 ICON_FOR = {
@@ -712,6 +775,16 @@ ICON_FOR = {
     "有雨": "rain",
     "明顯降雨": "heavy-rain",
     "大雨": "heavy-rain",
+    "晴偶陣雪": "sun-snow",
+    "多雲偶雪": "cloud-snow",
+    "可能有雪": "snow-maybe",
+    "有雪": "snow",
+    "明顯降雪": "heavy-snow",
+    "大雪": "heavy-snow",
+    "偶有雨或雪": "sleet-light",
+    "可能有雨或雪": "sleet-maybe",
+    "有雨或雪": "sleet",
+    "明顯雨雪": "heavy-sleet",
 }
 ICON_SPRITE = (
     '<svg class="sprite" aria-hidden="true" width="0" height="0"><defs>'
@@ -727,11 +800,15 @@ def _icon(sky: str) -> str:
 
 
 def _table(rows: list[list[str]], cls: str = "", caption: str = "", head_col: bool = True) -> str:
-    """文字表格;第一列是標題,第一欄是列標題。"""
+    """文字表格;第一列是標題,第一欄是列標題。
+
+    類別有 stack 的表格文字較多,手機上一筆一塊、不顯示標題列,所以每一格前面帶著欄名(寬螢幕不顯示)。
+    """
     head = "".join(f"<th>{esc(c)}</th>" for c in rows[0])
+    label = [f'<small class="lb">{esc(c)}</small>' if "stack" in cls.split() else "" for c in rows[0]]
     body = ""
     for row in rows[1:]:
-        cells = "".join(f"<th>{esc(c)}</th>" if i == 0 and head_col else f"<td>{esc(c)}</td>" for i, c in enumerate(row))
+        cells = "".join(f"<th>{esc(c)}</th>" if i == 0 and head_col else f"<td>{label[i]}{esc(c)}</td>" for i, c in enumerate(row))
         body += f"<tr>{cells}</tr>"
     note = f"<caption>{esc(caption)}</caption>" if caption else ""
     return f'<div class="scroll"><table class="{cls}">{note}<thead><tr>{head}</tr></thead><tbody>{body}</tbody></table></div>'
@@ -767,11 +844,19 @@ def _mm(value: float) -> str:
     return f"{value:.1f}" if value < 10 else f"{value:.0f}"
 
 
+def _snowy(c) -> bool:
+    """這一天(或這個時段)的量用降雪公分數寫。"""
+    return c.form == pt.SNOW and c.snow is not None
+
+
 def _period_tip(day: str, name: str, c) -> str:
-    lines = [f"{report._label(day)} {name}", f"降雨機率 {c.pop:.0%}(6 小時內下到 0.5 mm 以上)"]
-    if c.pop_5mm is not None:
-        lines.append(f"下到 5 mm 以上(要撐傘){c.pop_5mm:.0%}、15 mm 以上(雨勢明顯){c.pop_15mm:.0%}")
-    lines.append(f"雨量中位數 {_mm(c.precip.p50)} mm,偏多時 {_mm(c.precip.p90)} mm")
+    lines = [f"{report._label(day)} {name}", f"{pt.say('降雨機率', c.form)} {c.pop:.0%}(6 小時內{'下到' if c.form == pt.RAIN else '降水'} 0.5 mm 以上)"]
+    if c.pop_5mm is not None and not _snowy(c):
+        lines.append(pt.say(f"下到 5 mm 以上(要撐傘){c.pop_5mm:.0%}、15 mm 以上(雨勢明顯){c.pop_15mm:.0%}", c.form))
+    if _snowy(c):
+        lines.append(f"降雪量中位數 {_mm(c.snow.p50)} cm,偏多時 {_mm(c.snow.p90)} cm")
+    else:
+        lines.append(f"{pt.say('雨量中位數', c.form)} {_mm(c.precip.p50)} mm,偏多時 {_mm(c.precip.p90)} mm")
     return "\n".join(lines)
 
 
@@ -785,7 +870,7 @@ def _rain_bar(c, vertical: bool) -> str:
     return f'<i style="width:{pop * 100:.0f}%;--m:{inner}"></i>'
 
 
-def _period_bars(day: str, cells: dict) -> str:
+def _period_bars(day: str, cells: dict, form: str = pt.RAIN) -> str:
     """時間軸每天底下的四根小直條:凌晨、上午、下午、晚上的降雨機率。"""
     spans = []
     for name, _, _ in periods.PERIODS:
@@ -797,7 +882,7 @@ def _period_bars(day: str, cells: dict) -> str:
             f'<span data-tip="{esc(_period_tip(day, name, c))}"><u>{_rain_bar(c, True)}</u>'
             f"<b>{c.pop * 100:.0f}<small>%</small></b><em>{name}</em></span>"
         )
-    return f'<div class="pcol" aria-label="各時段降雨機率">{"".join(spans)}</div>'
+    return f'<div class="pcol" aria-label="{pt.say("各時段降雨機率", form)}">{"".join(spans)}</div>'
 
 
 def _ribbon(forecast, brief: briefing.Briefing, period_list=None) -> str:
@@ -816,43 +901,50 @@ def _ribbon(forecast, brief: briefing.Briefing, period_list=None) -> str:
         parts.append(
             f'<div class="stage s{stage.index} {stage.tone}" style="grid-column:span {len(stage.days)};--o:{order}">'
             f"<small>時段{ORDINALS[stage.index - 1]}</small>{esc(stage.headline)}"
-            f'<small class="say">{esc(plain.system_words(stage.headline))}</small></div>'
+            f'<small class="say">{esc(stage.plain)}</small></div>'
         )
     for i, f in enumerate(forecast, 1):
         d = datetime.fromisoformat(f.day)
         tip = (
-            f"{_day(f.day)}\n高溫 {f.tmax.p50:.0f}°C(10–90% 範圍 {f.tmax.p10:.0f}–{f.tmax.p90:.0f})\n"
-            f"低溫 {f.tmin.p50:.0f}°C(範圍 {f.tmin.p10:.0f}–{f.tmin.p90:.0f})\n"
-            f"降雨機率 {f.pop:.0%},雨量中位數 {f.precip.p50:.0f} mm、偏多時 {f.precip.p90:.0f} mm"
+            f"{_day(f.day)}\n高溫 {num(f.tmax.p50)}°C(10–90% 範圍 {span(f.tmax.p10, f.tmax.p90)})\n"
+            f"低溫 {num(f.tmin.p50)}°C(範圍 {span(f.tmin.p10, f.tmin.p90)})\n{pt.say('降雨機率', f.form)} {f.pop:.0%},"
+            + (f"降雪量中位數 {_mm(f.snow.p50)} cm、偏多時 {_mm(f.snow.p90)} cm" if _snowy(f)
+               else f"{pt.say('雨量中位數', f.form)} {f.precip.p50:.0f} mm、偏多時 {f.precip.p90:.0f} mm")
         )
         parts.append(
             f'<div class="d d{i}" style="--o:{i * 10}" data-day="{f.day}" data-tip="{esc(tip)}">'
             f'<b data-rel>{d.month}/{d.day}<span>{"一二三四五六日"[d.weekday()]}</span></b>'
             f'<span class="wx">{_icon(f.sky)}{esc(f.sky)}</span>'
-            f'<div class="tcol"><s style="flex:{high - f.tmax.p50:.2f}"></s><span>{f.tmax.p50:.0f}°</span>'
-            f'<i style="flex:{max(f.tmax.p50 - f.tmin.p50, 0.1):.2f}"></i><span>{f.tmin.p50:.0f}°</span><s style="flex:{f.tmin.p50 - low:.2f}"></s></div>'
+            f'<div class="tcol"><s style="flex:{high - f.tmax.p50:.2f}"></s><span>{num(f.tmax.p50)}°</span>'
+            f'<i style="flex:{max(f.tmax.p50 - f.tmin.p50, 0.1):.2f}"></i><span>{num(f.tmin.p50)}°</span><s style="flex:{f.tmin.p50 - low:.2f}"></s></div>'
             + (
-                _period_bars(f.day, table[f.day])
+                _period_bars(f.day, table[f.day], f.form)
                 if any(c.pop is not None for c in table.get(f.day, {}).values())
                 else f'<div class="rcol"><i style="height:{f.pop * 100:.0f}%"></i></div>'
             )
-            + f'<span class="pop">全天降雨 {f.pop:.0%}</span>'
+            + f'<span class="pop">{pt.say("全天降雨", f.form)} {f.pop:.0%}</span>'
             f"{_meter(f.confidence_label)}</div>"
         )
     parts.append("</div></div>")
     return "".join(parts)
 
 
-def _ribbon_key(has_periods: bool) -> str:
-    return (
-        '<p class="key">直條的上端是高溫、下端是低溫,各天畫在同一個刻度上;'
+def _ribbon_key(has_periods: bool, form: str = pt.RAIN) -> str:
+    text = (
+        "直條的上端是高溫、下端是低溫,各天畫在同一個刻度上;"
         + (
             "底下四根綠色小柱是凌晨、上午、下午、晚上各 6 小時的降雨機率(數字是 %),柱子裡深綠的部分是雨量達 5 毫米、需要撐傘的機率;"
             if has_periods
             else "綠色柱是降雨機率;"
         )
-        + "方格越多,信心度越高。時段的顏色:綠色是降雨系統、藍色是冷空氣、黃褐色是天氣穩定;時段名稱下方的小字是白話說明。</p>"
+        + "方格越多,信心度越高。時段的顏色:綠色是降雨系統、藍色是冷空氣、黃褐色是天氣穩定;時段名稱下方的小字是白話說明。"
     )
+    return f'<p class="key">{pt.say(text, _water(form))}</p>'
+
+
+def _water(form: str) -> str:
+    """表格與圖裡以毫米計的量是換算成水的降水量:會下雪的地點一律寫「降水」,不寫「雪量 mm」。"""
+    return pt.RAIN if form == pt.RAIN else pt.MIXED
 
 
 # --------------------------------------------------------------------------- #
@@ -865,19 +957,20 @@ def _box_chart(forecast) -> str:
     width, height, left, top, bottom = 760, 230, 44, 14, 30
     lo = min(f.tmin.p10 for f in forecast)
     hi = max(f.tmax.p90 for f in forecast)
-    lo, hi = 2 * (int(lo) // 2) - 2, 2 * (int(hi) // 2) + 4
+    step = 2 if hi - lo <= 14 else 5  # 刻度取 2 或 5 的倍數,跨過冰點時一定看得到 0 度線
+    lo, hi = step * math.floor((lo - 0.5) / step), step * math.ceil((hi + 0.5) / step)
     plot = height - top - bottom
     y = lambda value: top + plot * (hi - value) / (hi - lo)
     slot = (width - left) / len(forecast)
     parts = [f'<svg viewBox="0 0 {width} {height}" role="img" aria-label="每日高低溫的系集分布">']
-    for tick in range(lo, hi + 1, 2 if hi - lo <= 16 else 4):
+    for tick in range(lo, hi + 1, step):
         parts.append(f'<line class="gridline" x1="{left}" x2="{width}" y1="{y(tick):.1f}" y2="{y(tick):.1f}"/>')
         parts.append(f'<text x="{left - 6}" y="{y(tick) + 4:.1f}" text-anchor="end">{tick}°</text>')
     for i, f in enumerate(forecast):
         cx = left + slot * (i + 0.5)
         tip = (
-            f"{_day(f.day)}\n高溫:中位數 {f.tmax.p50:.1f}°C,一半成員在 {f.tmax.p25:.1f}–{f.tmax.p75:.1f},八成在 {f.tmax.p10:.1f}–{f.tmax.p90:.1f}\n"
-            f"低溫:中位數 {f.tmin.p50:.1f}°C,一半成員在 {f.tmin.p25:.1f}–{f.tmin.p75:.1f},八成在 {f.tmin.p10:.1f}–{f.tmin.p90:.1f}"
+            f"{_day(f.day)}\n高溫:中位數 {num(f.tmax.p50, 1)}°C,一半成員在 {span(f.tmax.p25, f.tmax.p75, 1)},八成在 {span(f.tmax.p10, f.tmax.p90, 1)}\n"
+            f"低溫:中位數 {num(f.tmin.p50, 1)}°C,一半成員在 {span(f.tmin.p25, f.tmin.p75, 1)},八成在 {span(f.tmin.p10, f.tmin.p90, 1)}"
         )
         parts.append(f'<g data-tip="{esc(tip)}"><rect x="{cx - slot / 2:.1f}" y="{top}" width="{slot:.1f}" height="{plot}" fill="transparent"/>')
         for spread, cls, dx in ((f.tmax, "hi", -11), (f.tmin, "lo", 11)):
@@ -900,13 +993,17 @@ def _rain_chart(forecast) -> str:
     peak = 5 * (int(peak) // 5 + 1)
     y = lambda value: top + plot * (1 - min(value, peak) / peak)
     slot = (width - left) / len(forecast)
-    parts = [f'<svg viewBox="0 0 {width} {height}" role="img" aria-label="每日雨量的系集分布與降雨機率">']
+    label = pt.say("每日雨量的系集分布與降雨機率", _water(report.place_form(forecast)))
+    parts = [f'<svg viewBox="0 0 {width} {height}" role="img" aria-label="{label}">']
     for tick in (0, peak / 2, peak):
         parts.append(f'<line class="gridline" x1="{left}" x2="{width}" y1="{y(tick):.1f}" y2="{y(tick):.1f}"/>')
-        parts.append(f'<text x="{left - 6}" y="{y(tick) + 4:.1f}" text-anchor="end">{tick:.0f}</text>')
+        parts.append(f'<text x="{left - 6}" y="{y(tick) + 4:.1f}" text-anchor="end">{tick:g}</text>')
     for i, f in enumerate(forecast):
         cx = left + slot * (i + 0.5)
-        tip = f"{_day(f.day)}\n降雨機率 {f.pop:.0%}(日雨量達 1 mm 的成員比例)\n雨量中位數 {f.precip.p50:.1f} mm,一半成員在 {f.precip.p25:.1f}–{f.precip.p75:.1f},偏多時 {f.precip.p90:.1f}"
+        tip = f"{_day(f.day)}\n{pt.say(f'降雨機率 {f.pop:.0%}(日雨量達 1 mm 的成員比例)', f.form)}\n"
+        tip += f"{pt.say('雨量中位數', _water(f.form))} {f.precip.p50:.1f} mm,一半成員在 {f.precip.p25:.1f}–{f.precip.p75:.1f},偏多時 {f.precip.p90:.1f}"
+        if f.form != pt.RAIN and f.snow:
+            tip += f"\n降雪量中位數 {_mm(f.snow.p50)} cm,偏多時 {_mm(f.snow.p90)} cm"
         parts.append(f'<g data-tip="{esc(tip)}"><rect x="{cx - slot / 2:.1f}" y="{top}" width="{slot:.1f}" height="{plot}" fill="transparent"/>')
         parts.append(f'<line class="wrn" x1="{cx:.1f}" x2="{cx:.1f}" y1="{y(f.precip.p90):.1f}" y2="{y(f.precip.p10):.1f}"/>')
         parts.append(f'<rect class="rn" x="{cx - 10:.1f}" y="{y(f.precip.p75):.1f}" width="20" height="{max(2.0, y(f.precip.p25) - y(f.precip.p75)):.1f}"/>')
@@ -932,21 +1029,22 @@ def _period_grid(rows) -> str:
                 tds.append("<td>–</td>")
                 continue
             if c.pop is None or c.precip is None:  # 資料沒有涵蓋到這個時段結束,雨量不完整
-                tds.append(f'<td class="cell"><b>{c.temp.p50:.0f}°</b></td>')
+                tds.append(f'<td class="cell"><b>{num(c.temp.p50)}°</b></td>')
                 continue
-            tip = _period_tip(day, name, c).replace("\n", f"\n氣溫 {c.temp.p50:.0f}°C(範圍 {c.temp.p10:.0f}–{c.temp.p90:.0f})\n", 1)
-            if c.precip.p90 < 0.05:
-                amount = "幾乎沒有雨量"
-            elif c.precip.p50 < 0.05:
-                amount = f"多半沒雨,多則 {_mm(c.precip.p90)} mm"
+            tip = _period_tip(day, name, c).replace("\n", f"\n氣溫 {num(c.temp.p50)}°C(範圍 {span(c.temp.p10, c.temp.p90)})\n", 1)
+            fallen, unit = (c.snow, "cm") if _snowy(c) else (c.precip, "mm")
+            if fallen.p90 < 0.05:
+                amount = pt.say("幾乎沒有雨量", c.form)
+            elif fallen.p50 < 0.05:
+                amount = f"{pt.say('多半沒雨', c.form)},多則 {_mm(fallen.p90)} {unit}"
             else:
-                amount = f"約 {_mm(c.precip.p50)} mm,多則 {_mm(c.precip.p90)}"
+                amount = f"約 {_mm(fallen.p50)} {unit},多則 {_mm(fallen.p90)}"
             heavier = ""
-            if (c.pop_5mm or 0) >= 0.05:
+            if (c.pop_5mm or 0) >= 0.05 and unit == "mm":
                 heavier = f'<small class="hv">≥5 mm {c.pop_5mm:.0%}' + (f"、≥15 mm {c.pop_15mm:.0%}" if (c.pop_15mm or 0) >= 0.05 else "") + "</small>"
             tds.append(
-                f'<td class="cell" style="--p:{c.pop * 100:.0f}%" data-tip="{esc(tip)}">{_icon(c.sky)}<b>{c.temp.p50:.0f}°</b><span>{esc(c.sky)}</span>'
-                f'<div class="rn"><strong>降雨 {c.pop:.0%}</strong> {amount}{heavier}</div>'
+                f'<td class="cell" style="--p:{c.pop * 100:.0f}%" data-tip="{esc(tip)}">{_icon(c.sky)}<b>{num(c.temp.p50)}°</b><span>{esc(c.sky)}</span>'
+                f'<div class="rn"><strong>{pt.say("降雨", c.form)} {c.pop:.0%}</strong> <span>{amount}</span>{heavier}</div>'
                 f"{_rain_bar(c, False)}</td>"
             )
         body.append("<tr>" + "".join(tds) + "</tr>")
@@ -962,40 +1060,48 @@ def _summary_view(forecast, brief, comparison) -> str:
     blocks = "".join(
         f'<div class="stg {s.tone}"><p class="when">時段{ORDINALS[s.index - 1]} {esc(s.span)}</p><h3>{esc(s.headline)}</h3>'
         f"<p>{esc(s.weather)},高溫 {esc(briefing._range(s.tmax, '°C'))}、低溫 {esc(briefing._range(s.tmin, '°C'))},"
-        f"降雨機率 {esc(briefing._range([p * 100 for p in s.pop], '%'))}。</p>"
+        f"{pt.say('降雨機率', s.form)} {esc(briefing._range([p * 100 for p in s.pop], '%'))}。</p>"
         f'<p>{_meter(s.confidence_label)}</p><p class="why">{esc(";".join(s.reasons))}</p></div>'
         for s in brief.stages
     )
     parts = ["<h2>這一週怎麼分段</h2>", f'<div class="stages">{blocks}</div>']
     parts.append("<h2>注意事項與劇烈天氣</h2>")
     if brief.hazards:
-        parts.append(_table([["危害", "時間", "說明"], *([a, b, c] for a, b, c in brief.hazards)]))
+        parts.append(_table([["危害", "時間", "說明"], *([a, b, c] for a, b, c in brief.hazards)], "stack"))
     else:
-        parts.append('<p class="sub">這一週沒有大雨、強風或明顯降溫的訊號。</p>')
+        parts.append(f'<p class="sub">{pt.say("這一週沒有大雨、強風或明顯降溫的訊號。", report.place_form(forecast))}</p>')
     parts.append("<h2>重點</h2>" + _list(report.highlights(forecast)))
     if comparison:
-        parts.append(f"<h2>和 {comparison.age_hours:.0f} 小時前的預報比</h2>" + _list(report.comparison_lines(comparison)))
+        parts.append(f"<h2>和 {comparison.age_hours:.0f} 小時前的預報比</h2>" + _list(report.comparison_lines(comparison, report.place_form(forecast))))
     return "".join(parts)
 
 
 def _daily_view(forecast, brief, period_list) -> str:
-    rows = [["日期", "主要影響系統", "天氣", "高溫 °C", "低溫 °C", "降雨機率", "雨量 mm", "最大風 km/h", "信心度"]]
+    water = _water(report.place_form(forecast))
+    rows = [["日期", "主要影響系統", "天氣", "高溫 °C", "低溫 °C", pt.say("降雨機率", water), pt.say("雨量 mm", water), "最大風 km/h", "信心度"]]
     for f, role in zip(forecast, brief.roles):
         wind = "–" if not f.wind else f"{f.wind.p50:.0f}" + (f"(陣風 {f.gust.p50:.0f})" if f.gust else "")
         rows.append(
             [report._label(f.day), role.system, f.sky, report._range(f.tmax), report._range(f.tmin), f"{f.pop:.0%}",
-             f"{f.precip.p50:.0f} / {f.precip.p90:.0f}", wind, f"{f.confidence_label}({f.confidence})"]
+             report.amount(f), wind, f"{f.confidence_label}({f.confidence})"]
         )
     parts = [
         "<h2>逐日預報</h2>",
-        _table(rows, caption="氣溫是所有成員的中位數,括號是 10–90% 的範圍;雨量是中位數/偏多時(90 百分位);降雨機率是日雨量達 1 mm 的成員比例。"),
+        _table(rows, "days", caption=pt.say("氣溫是所有成員的中位數,括號是 10–90% 的範圍;雨量是中位數/偏多時(90 百分位);降雨機率是日雨量達 1 mm 的成員比例。", water)
+               + ("降水量把雪換算成水;「雪」是降雪的公分數。" if water != pt.RAIN else "")),
     ]
     if period_list:
-        parts += [
-            "<h2>一天之內:凌晨、上午、下午、晚上的降雨機率與雨量</h2>",
-            '<p class="sub">每格第一行是該時段的氣溫與天氣;第二行是 6 小時內的降雨機率和雨量(中位數,多則是偏多時的 90 百分位),'
+        how = (
+            "每格第一行是該時段的氣溫與天氣;第二行是 6 小時內的降雨機率和雨量(中位數,多則是偏多時的 90 百分位),"
             "雨可能下得多時再列出下到 5 毫米(要撐傘)和 15 毫米(雨勢明顯)以上的機率。格子底色越深、底部橫條越長越容易下雨,"
-            "橫條的深色部分是下到 5 毫米以上的機率。鋒面晚到半天,整天的預報仍然對,時段卻會整個錯開,所以三天以後的時段只當參考。</p>",
+            "橫條的深色部分是下到 5 毫米以上的機率。"
+            if water == pt.RAIN
+            else "每格第一行是該時段的氣溫與天氣;第二行是 6 小時內的降水機率和量(中位數,多則是偏多時的 90 百分位),下雪的時段寫降雪的公分數,其餘寫毫米。"
+            "格子底色越深、底部橫條越長越容易下,橫條的深色部分是降水量達 5 毫米以上的機率。"
+        )
+        parts += [
+            f'<h2>{pt.say("一天之內:凌晨、上午、下午、晚上的降雨機率與雨量", water)}</h2>',
+            f'<p class="sub">{how}鋒面晚到半天,整天的預報仍然對,時段卻會整個錯開,所以三天以後的時段只當參考。</p>',
             _period_grid(period_list),
         ]
     return "".join(parts)
@@ -1004,7 +1110,7 @@ def _daily_view(forecast, brief, period_list) -> str:
 def _synoptic_view(forecast, brief, upper_days, signal_list, southern: bool) -> str:
     parts = ["<h2>現況:由地面往上看</h2>"]
     if brief.current:
-        parts.append(_table([["層次", "觀察重點", "對預報的意義"], *([a, b, c] for a, b, c in brief.current)],
+        parts.append(_table([["層次", "觀察重點", "對預報的意義"], *([a, b, c] for a, b, c in brief.current)], "text",
                             caption=f"{_day(forecast[0].day)} 的日平均,系集中位數。"))
     if not upper_days:
         parts.append('<p class="sub">這次沒有取得高空資料,所以只有地面的判斷,沒有各層的分析。</p>')
@@ -1045,31 +1151,32 @@ def _synoptic_view(forecast, brief, upper_days, signal_list, southern: bool) -> 
 
 def _models_view(forecast, brief, ens, comparison) -> str:
     names = list(ens.systems)
+    form = report.place_form(forecast)
     rows = [["日期", *names, "綜合", "判斷與理由"]]
-    cell = lambda v: f"{v[0]:.0f}° {v[1]:.0%} {v[2]:.0f} mm"
+    cell = lambda v: f"{num(v[0])}° {v[1]:.0%} {v[2]:.0f} mm"
     for m in brief.models:
         rows.append([report._label(m.day), *(cell(m.systems[n]) if n in m.systems else "–" for n in names), cell(m.blend), m.verdict])
     counts = "、".join(f"{s} {ens.member_count(s)} 個成員" for s in names)
     parts = [
         "<h2>各模式怎麼說</h2>",
-        _table(rows, "models", "每格依序是高溫、降雨機率、日雨量中位數。各模式整週固定的溫度偏差已先扣掉。"),
+        _table(rows, "models", pt.say("每格依序是高溫、降雨機率、日雨量中位數。各模式整週固定的溫度偏差已先扣掉。", _water(form))),
         f'<p class="sub">{esc(counts)}。每套系集的總權重相同,成員多的不會壓過成員少的。ECMWF 與 AIFS 來自同一個中心,'
         "兩者同時出錯的機會比和 GEFS 同時出錯高。</p>",
         "<h2>系集分布</h2>",
         '<div class="sheet">' + _box_chart(forecast) + "</div>",
         '<div class="sheet">' + _rain_chart(forecast) + "</div>",
-        _how("上圖紅色是高溫、藍色是低溫,下圖是日雨量(mm),上方的百分比是降雨機率。方框是中間一半的成員(25–75%),細線涵蓋八成(10–90%),"
-             "粗橫線是中位數。方框越窄,成員越一致、信心越高。系集的離散度通常偏小,實際誤差會比方框寬。", "怎麼看這兩張圖"),
-        f'<p class="sub">模式格點海拔 {ens.meta.get("elevation") or 0:.0f} m。和實際地點的海拔差越多,氣溫的誤差越大。</p>',
+        _how(pt.say("上圖紅色是高溫、藍色是低溫,下圖是日雨量(mm),上方的百分比是降雨機率。方框是中間一半的成員(25–75%),細線涵蓋八成(10–90%),"
+                    "粗橫線是中位數。方框越窄,成員越一致、信心越高。系集的離散度通常偏小,實際誤差會比方框寬。", _water(form)), "怎麼看這兩張圖"),
+        f'<p class="sub">氣溫已換算到這個地點的海拔 {num(ens.meta.get("elevation") or 0)} m。附近高低落差大時,山上和山下會差好幾度。</p>',
         "<h2>預報趨勢:和前幾次比</h2>",
     ]
     if comparison:
         parts.append(
             f'<p class="sub">和 {comparison.age_hours:.0f} 小時前的預報比較。連續幾次往同一個方向修正,趨勢較可信;'
-            "來回擺盪代表模式還沒有定論。穩定不等於準確。</p>" + _list(report.comparison_lines(comparison))
+            "來回擺盪代表模式還沒有定論。穩定不等於準確。</p>" + _list(report.comparison_lines(comparison, form))
         )
     else:
-        parts.append('<p class="sub">還沒有 5 小時以前的預報可以比較。預設地點每 6 小時更新一次,之後這裡會列出每一天的預報改了多少。</p>')
+        parts.append('<p class="sub">還沒有 5 小時以前的預報可以比較。預設地點大約每 3 到 4 小時更新一次,之後這裡會列出每一天的預報改了多少。</p>')
     return "".join(parts)
 
 
@@ -1079,18 +1186,18 @@ def _risk_view(forecast, brief) -> str:
         rows.append([f"時段{ORDINALS[s.index - 1]} {s.span}", f"{s.confidence_label}({s.confidence})", ";".join(s.reasons)])
     parts = [
         "<h2>各時段的信心度</h2>",
-        _table(rows),
-        _how("信心度由四件事扣分:成員的高溫有多分散、各模式之間差多少、降雨機率是否接近五五波、預報時效有多遠。它是經驗分數,不是命中率;"
-             "80 以上為高、65 以上中高、50 以上中、35 以上中低。", "信心度怎麼算"),
+        _table(rows, "conf2 stack"),
+        _how(pt.say("信心度由四件事扣分:成員的高溫有多分散、各模式之間差多少、降雨機率是否接近五五波、預報時效有多遠。它是經驗分數,不是命中率;"
+                    "80 以上為高、65 以上中高、50 以上中、35 以上中低。", _water(report.place_form(forecast))), "信心度怎麼算"),
         "<h2>替代情境</h2>",
     ]
     if brief.scenarios:
         rows = [["日期", "情境", "內容", "發生條件", "可能性"]]
         for s in brief.scenarios:
             rows.append([report._label(s.day), f"{s.name}{'(主要)' if s.name == 'A' else ''}", s.content, s.condition, f"{s.likelihood}({s.share:.0%} 的成員)"])
-        parts.append(_table(rows, caption="可能性是成員比例換成的定性描述,不是官方機率。"))
+        parts.append(_table(rows, "stack", "可能性是成員比例換成的定性描述,不是官方機率。"))
     else:
-        parts.append('<p class="sub">這一週沒有模式分成兩派、或下不下雨五五波的日子。</p>')
+        parts.append(f'<p class="sub">{pt.say("這一週沒有模式分成兩派、或下不下雨五五波的日子。", report.place_form(forecast))}</p>')
     parts.append("<h2>接下來要觀察什麼</h2>")
     parts.append(_list(brief.watch) if brief.watch else '<p class="sub">目前沒有特別需要追蹤的項目。</p>')
     notes = report.uncertainty(forecast)
@@ -1117,7 +1224,7 @@ def _plain_view(forecast, upper_days, period_list, southern: bool) -> str:
         f'<div class="sheet">{cards}</div>',
     ]
     if upper_days:
-        parts.append("<h2>其他分頁裡的名詞是什麼意思</h2>" + _table([["名詞", "白話解釋"], *([t, m] for t, m in plain.GLOSSARY)]))
+        parts.append("<h2>其他分頁裡的名詞是什麼意思</h2>" + _table([["名詞", "白話解釋"], *([t, m] for t, m in plain.GLOSSARY)], "text"))
     return "".join(parts)
 
 
@@ -1136,13 +1243,13 @@ def _week_box(week: dict | None, link: str = "") -> str:
 
 
 def _hero_rows(days: list[dict]) -> list[dict]:
-    """橫幅需要的逐日資料:天氣用語、高低溫、降雨機率、風、雲量。"""
+    """橫幅需要的逐日資料:天氣用語、高低溫、降雨機率、風、雲量;會下雪的日子另外註明 form。"""
     p50 = lambda v, default: round(v["p50"]) if isinstance(v, dict) else default
     return [
         {
             "day": d["day"], "sky": d["sky"], "hi": p50(d["tmax"], 0), "lo": p50(d["tmin"], 0), "pop": round(d["pop"] * 100),
             "wind": p50(d.get("wind"), 0), "cloud": p50(d.get("cloud"), 50),
-        }
+        } | ({"form": d["form"]} if d.get("form", pt.RAIN) != pt.RAIN else {})
         for d in days
     ]
 
@@ -1165,13 +1272,14 @@ def _hero(
     return f'<div class="hero" data-days="{data}"{label}{flags}></div>'
 
 
-def _numbers_help(key_html: str = "", grid_html: str = "") -> str:
+def _numbers_help(key_html: str = "", grid_html: str = "", snowy: bool = False) -> str:
     """時間軸下方的收合說明:圖例、這些數字怎麼看(降雨機率、雨量、括號、信心度、風速)與模式格點。"""
-    rows = "".join(f"<dt>{esc(term)}</dt><dd>{esc(text)}</dd>" for term, text in plain.HOW_TO_READ)
+    terms = (*plain.HOW_TO_READ[:2], *plain.HOW_TO_READ_SNOW, *plain.HOW_TO_READ[2:]) if snowy else plain.HOW_TO_READ
+    rows = "".join(f"<dt>{esc(term)}</dt><dd>{esc(text)}</dd>" for term, text in terms)
     return f'<details class="how nums"><summary>圖例與這些數字怎麼看</summary>{key_html}<dl>{rows}</dl>{grid_html}</details>'
 
 
-def _verify_view(result: verify.Verification | None, stored: bool) -> str:
+def _verify_view(result: verify.Verification | None, stored: bool, form: str = pt.RAIN) -> str:
     head = "<h2>過去幾天報得準不準</h2>"
     if result is None:
         why = (
@@ -1180,10 +1288,11 @@ def _verify_view(result: verify.Verification | None, stored: bool) -> str:
             else "用搜尋欄查的地點沒有保存過去的預報,所以無法校驗。預設地點才有這一頁的內容。"
         )
         return head + f'<p class="sub">{why}</p>'
+    water = _water(form)
     tag = {"有對": "verdict-ok", "漏報": "verdict-miss", "空報": "verdict-fa"}
-    score_rows = [["幾天前的預報", "樣本", "高溫平均誤差", "高溫平均絕對誤差", "低溫平均誤差", "低溫平均絕對誤差", "降雨:有對 / 漏報 / 空報"]]
+    score_rows = [["幾天前的預報", "樣本", "高溫平均誤差", "高溫平均絕對誤差", "低溫平均誤差", "低溫平均絕對誤差", pt.say("降雨:有對 / 漏報 / 空報", water)]]
     for s in result.scores:
-        score_rows.append([f"{s.lead} 天前", f"{s.count} 天", f"{s.tmax_bias:+.1f}°C", f"{s.tmax_mae:.1f}°C", f"{s.tmin_bias:+.1f}°C",
+        score_rows.append([f"{s.lead} 天前", f"{s.count} 天", f"{signed(s.tmax_bias)}°C", f"{s.tmax_mae:.1f}°C", f"{signed(s.tmin_bias)}°C",
                            f"{s.tmin_mae:.1f}°C", f"{s.hits} / {s.misses} / {s.false_alarms}"])
     head_cells = "".join(f"<th>{lead} 天前的預報</th>" for lead in verify.LEADS)
     body = []
@@ -1191,15 +1300,15 @@ def _verify_view(result: verify.Verification | None, stored: bool) -> str:
         if not any(result.at(day, lead) for lead in range(1, verify.MAX_LEAD + 1)):
             continue
         seen = result.observed[day]
-        tds = [f"<th>{esc(report._label(day))}</th>", f'<td>{seen["tmax"]:.0f}° / {seen["tmin"]:.0f}°<br><small>雨量 {seen["rain"]:.1f} mm</small></td>']
+        tds = [f"<th>{esc(report._label(day))}</th>", f'<td>{num(seen["tmax"])}° / {num(seen["tmin"])}°<br><small>{pt.say("雨量", water)} {seen["rain"]:.1f} mm</small></td>']
         for lead in verify.LEADS:
             c = result.at(day, lead)
             if c is None:
                 tds.append("<td>–</td>")
                 continue
             tds.append(
-                f"<td>{c.tmax:.0f}° / {c.tmin:.0f}°,降雨 {c.pop:.0%}<br><small>高溫 {c.tmax_error:+.1f}、低溫 {c.tmin_error:+.1f},"
-                f'降雨<span class="{tag[c.rain]}">{c.rain}</span></small></td>'
+                f"<td>{num(c.tmax)}° / {num(c.tmin)}°,{pt.say('降雨', water)} {c.pop:.0%}<br><small>高溫 {signed(c.tmax_error)}、低溫 {signed(c.tmin_error)},"
+                f'{pt.say("降雨", water)}<span class="{tag[c.rain]}">{c.rain}</span></small></td>'
             )
         body.append("<tr>" + "".join(tds) + "</tr>")
     daily = (
@@ -1208,8 +1317,9 @@ def _verify_view(result: verify.Verification | None, stored: bool) -> str:
     )
     return (
         head
-        + '<p class="sub">誤差是預報減實際,正值代表預報偏暖。降雨機率 40% 以上算「報了會下雨」,實際日雨量 1 mm 以上算「有下雨」;'
-        "沒報卻下了是漏報,報了卻沒下是空報。</p>"
+        + '<p class="sub">'
+        + pt.say("誤差是預報減實際,正值代表預報偏暖。降雨機率 40% 以上算「報了會下雨」,實際日雨量 1 mm 以上算「有下雨」;沒報卻下了是漏報,報了卻沒下是空報。", water)
+        + "</p>"
         + _table(score_rows)
         + "<h2>逐日對照</h2>"
         + daily
@@ -1272,6 +1382,11 @@ def build_place(
     """
     now = now or datetime.now(timezone.utc)
     ens = analysis.parse(raw)
+    if period_raw:
+        try:
+            periods.refine_daily(ens, period_raw)
+        except (KeyError, IndexError, TypeError, ValueError):
+            pass
     forecast = analysis.daily_forecast(ens, days)
     if not forecast:
         raise ValueError("沒有可用的預報日")
@@ -1298,6 +1413,7 @@ def build_place(
         except (KeyError, TypeError, ValueError):
             checked = None
 
+    form = report.place_form(forecast)
     total = sum(ens.member_count(s) for s in ens.systems)
     week = plain.week_summary(forecast, upper_days)
     week_html = _week_box(
@@ -1313,9 +1429,10 @@ def build_place(
         "synoptic": _synoptic_view(forecast, brief, upper_days, signal_list, lat < 0),
         "models": _models_view(forecast, brief, ens, comparison),
         "risk": _risk_view(forecast, brief),
-        "verify": _verify_view(checked, previous_runs is not None),
+        "verify": _verify_view(checked, previous_runs is not None, form),
         "plain": _plain_view(forecast, upper_days, period_list, lat < 0),
     }
+    data = report.to_json(name, ens, forecast, signal_list, comparison, upper_days, period_list)
     # 地點的時區(例如 Asia/Taipei):瀏覽器依這個時區判斷「今天、明天、已過」,國外地點才不會被讀者裝置的日期標錯
     tz = str(ens.meta.get("timezone") or "")
     has_periods = bool(period_list and any(c.pop is not None for cells in periods.by_day(period_list).values() for c in cells.values()))
@@ -1326,19 +1443,18 @@ def build_place(
     block = (
         f'<div class="pbody" data-tz="{esc(tz)}">'
         + _hero([asdict(f) for f in forecast], low=any(r["kind"] == "low" for r in asdict(brief)["roles"]), south=lat < 0,
-                region=briefing.region(lat, lon), tz=tz)
+                region=_region_of(data), tz=tz)
         + _ribbon(forecast, brief, period_list)
-        + _numbers_help(_ribbon_key(has_periods), grid_note)
+        + _numbers_help(_ribbon_key(has_periods, form), grid_note, snowy=form != pt.RAIN)
         + '<div class="tabs" role="tablist">'
         + "".join(f'<button role="tab" data-tab="{key}">{title}</button>' for key, title in TABS)
         + "</div>"
-        + "".join(f'<section class="view" data-view="{key}">{views[key]}</section>' for key, _ in TABS)
+        + "".join(f'<section class="view" role="tabpanel" aria-label="{title}" data-view="{key}">{views[key]}</section>' for key, title in TABS)
         + "</div>"
     )
-    data = report.to_json(name, ens, forecast, signal_list, comparison, upper_days, period_list)
     data["briefing"] = asdict(brief)
     data["verification"] = asdict(checked) if checked else None
-    data["runs"] = history.extend(previous_runs or [], forecast, now, KEEP_RUNS)
+    data["runs"] = history.extend(previous_runs or [], forecast, now)
     return block, data
 
 
@@ -1386,7 +1502,7 @@ GLOSSARY = (
 
 ABOUT_HTML = (
     '<section class="page" data-page="about" id="about"><h1>說明</h1>'
-    '<p class="lede">這個網站把課堂上做一週天氣預報報告的流程,交給程式每 6 小時做一次。</p>'
+    '<p class="lede">這個網站把課堂上做一週天氣預報報告的流程,交給程式大約每 3 到 4 小時做一次。</p>'
     "<h2>怎麼閱讀</h2><ul>"
     "<li><b>總覽</b>先講結論:這一週分成哪幾段、各由什麼天氣系統主導,以及所有地點的逐日預報表。</li>"
     "<li><b>地點預報</b>最上面先用白話講未來一週的天氣,接著是一週的時間軸,下面有七個分頁。前六個的順序和預報報告的章節相同:"
@@ -1410,10 +1526,11 @@ ABOUT_HTML = (
             ["NCEP GEFS(31 個成員)", "Open-Meteo Ensemble API", "另一個中心的看法,用來檢查前兩者;只有地面預報"],
             ["過去幾天的分析資料", "Open-Meteo Forecast API", "校驗:和先前的預報比較"],
             ["雷達回波", "RainViewer、日本氣象廳、中央氣象署", "只在瀏覽器裡即時顯示,不進入預報計算"],
-        ]
+        ],
+        "stack",
     )
     + "<h2>天氣圖示</h2>"
-    '<p class="sub">圖示依當天的降雨機率與雲量決定,旁邊一定有文字。雨滴越多,雨越明顯。</p>'
+    '<p class="sub">圖示依當天的降雨機率與雲量決定,旁邊一定有文字。雨滴越多,雨越明顯。會下雪的日子,門檻相同,雨滴換成雪花;是雨是雪看模式給的降雪量,高山和山邊再用當地的氣溫修正。</p>'
     '<div class="icons">'
     + "".join(
         f"<div>{_icon(sky)}<b>{sky}</b><span>{note}</span></div>"
@@ -1427,11 +1544,14 @@ ABOUT_HTML = (
             ("可能有雨", "降雨機率 40–70%"),
             ("有雨", "降雨機率 70% 以上"),
             ("明顯降雨", "會下雨,而且雨量 10 毫米以上;大雨也用這個圖示"),
+            ("有雪", "會下的降水裡,七成以上是雪"),
+            ("明顯降雪", "會下雪,而且降雪 5 公分以上;大雪也用這個圖示"),
+            ("有雨或雪", "雨和雪都有可能,或一天之內都會下"),
         )
     )
     + "</div>"
     + "<h2>名詞解釋</h2>"
-    + _table([["名詞", "簡單解釋", "在本站哪裡看到"], *([a, b, c] for a, b, c in GLOSSARY)])
+    + _table([["名詞", "簡單解釋", "在本站哪裡看到"], *([a, b, c] for a, b, c in GLOSSARY)], "stack")
     + '<section id="notes"><h2>注意事項</h2><ul>'
     "<li><b>這不是官方預報。</b>颱風、豪雨、寒流等災害性天氣,請以中央氣象署的警特報為準。</li>"
     "<li><b>程式的判斷是推論。</b>「鋒面通過」「東北季風」這些名稱是從單一地點上空的數值推出來的,沒有看天氣圖,請對照實際的天氣圖。</li>"
@@ -1439,8 +1559,8 @@ ABOUT_HTML = (
     "<li><b>降雨機率高不代表雨大。</b>請一起看雨量,以及綜觀分析裡是否寫著淺層降雨。</li>"
     "<li><b>解析度約 25 公里。</b>相鄰鄉鎮的結果會很接近;落山風、山區午後雷陣雨、海陸風這類局部現象,模式解析不出來。</li>"
     "<li><b>氣溫沒有用測站觀測校正。</b>山區與海邊的誤差會比平地大。</li>"
-    "<li><b>預設地點大約每 6 小時更新一次。</b>更新由 GitHub 的排程觸發,排程有時會延後甚至跳過,所以網站每小時檢查一次,"
-    "資料超過 3 小時就重算(實際上 GitHub 每 4 到 7 小時才觸發一次)。資料太舊時,右上角會出現「立即重算」,按下去會在你的瀏覽器裡用最新資料重算目前的地點,不必等排程。頁面右上角會寫資料是幾小時前的;超過 9 小時沒更新會出現提醒。開著的頁面每 10 分鐘檢查一次,有新預報時下方會出現「載入新預報」的提示,按下去才重新載入,停在原本的位置;分頁放在背景、沒有正在操作時才會自動更新。</li>"
+    "<li><b>預設地點大約每 3 到 4 小時更新一次。</b>排程每小時檢查一次,資料超過 3 小時就重算;排程偶爾會延後甚至跳過。"
+    "資料太舊時,右上角會出現「立即重算」,按下去會在你的瀏覽器裡用最新資料重算目前的地點,不必等排程。頁面右上角會寫資料是幾小時前的;超過 9 小時沒更新會出現提醒。開著的頁面每 10 分鐘檢查一次,有新預報時下方會出現「載入新預報」的提示,按下去才重新載入,停在原本的位置;分頁放在背景、沒有正在操作時才會自動更新。</li>"
     "<li><b>「今天、明天」是依那個地點當地的日期標的</b>(國外地點用當地時區,不是你裝置的日期)。已經過去的日子會變淡。</li>"
     "<li><b>用搜尋欄查的地點不會自動更新</b>,每次點開才重新計算,第一次約需 10–20 秒,也沒有預報趨勢與校驗。</li>"
     "</ul></section>"
@@ -1471,8 +1591,11 @@ ANIME_URL = "https://cdnjs.cloudflare.com/ajax/libs/animejs/3.2.2/anime.min.js"
 # 天氣景象橫幅。依當天的天氣用語決定畫什麼:有沒有太陽、雲多不多、雨下多大;風越大,雲飄得越快、雨越斜。
 HERO_JS = """
 (function(){
-const SCENE={'晴':[1,0,0],'晴時多雲':[1,1,0],'多雲':[0,2,0],'陰':[0,3,0],'晴偶陣雨':[1,1,1],'多雲偶雨':[0,2,1],
- '可能有雨':[0,3,2],'有雨':[0,3,3],'明顯降雨':[0,3,4],'大雨':[0,3,5]};
+// 每種天氣用語:[有沒有太陽, 雲多不多, 雨雪大小, 0 雨 / 1 雪 / 2 雨雪都有];背景動畫(HERO3D_JS)也用這一份
+const SCENE=window.wxScene={'晴':[1,0,0],'晴時多雲':[1,1,0],'多雲':[0,2,0],'陰':[0,3,0],'晴偶陣雨':[1,1,1],'多雲偶雨':[0,2,1],
+ '可能有雨':[0,3,2],'有雨':[0,3,3],'明顯降雨':[0,3,4],'大雨':[0,3,5],
+ '晴偶陣雪':[1,1,1,1],'多雲偶雪':[0,2,1,1],'可能有雪':[0,3,2,1],'有雪':[0,3,3,1],'明顯降雪':[0,3,4,1],'大雪':[0,3,5,1],
+ '偶有雨或雪':[0,2,1,2],'可能有雨或雪':[0,3,2,2],'有雨或雪':[0,3,3,2],'明顯雨雪':[0,3,4,2]};
 const CLOUDS=[
  'M13 34a8 8 0 0 1-.6-16A11 11 0 0 1 33.5 15 9.5 9.5 0 0 1 35 34z',
  'M9 34a6.5 6.5 0 0 1 .4-13A9 9 0 0 1 25 14a10.5 10.5 0 0 1 17 5.5A6.5 6.5 0 0 1 41 34z',
@@ -1552,14 +1675,14 @@ window.landPaint=function(box){box=box||document.querySelector('.page.on article
  let off=false;try{off=localStorage.getItem('bgfx')==='off'}catch(e){}
  land.hidden=off;if(!box||off)return;
  const cs=getComputedStyle(box);['--sky1','--sky2','--hill1','--hill2'].forEach(v=>land.style.setProperty(v,cs.getPropertyValue(v)));
- const reg=box.dataset.region||'';if(reg!==landKey){landKey=reg;land.innerHTML='<svg viewBox="0 0 1200 240" preserveAspectRatio="xMidYMax slice">'+scape(reg)+'</svg>'}
+ const reg=box.dataset.land||'';if(reg!==landKey){landKey=reg;land.innerHTML='<svg viewBox="0 0 1200 240" preserveAspectRatio="xMidYMax slice">'+scape(reg)+'</svg>'}
  rise()};
 function iso(d){return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
 function draw(box){let days;try{days=JSON.parse(box.dataset.days)}catch(e){return}
  if(!days.length)return;const today=window.dayIn?dayIn(zoneOf(box)):iso(new Date());
  const d=days.find(x=>x.day===today)||days.find(x=>x.day>today)||days[0];
- const [sun,cloud,rain]=SCENE[d.sky]||[0,2,0];
- const tone=rain>=2?'wet':cloud>=3?'grey':cloud>=2?'mild':'clear';
+ const [sun,cloud,rain,form=0]=SCENE[d.sky]||[0,2,0];
+ const tone=rain>=2?(form===1?'snow':'wet'):cloud>=3?'grey':cloud>=2?'mild':'clear';
  let g='<svg viewBox="0 0 1200 240" preserveAspectRatio="xMidYMid slice" aria-hidden="true">';
  g+='<rect class="sky" width="1200" height="240"/>';
  if(sun){g+='<g class="sun" transform="translate(830 72)"><circle class="glow" r="70"/><g class="rays">';
@@ -1571,14 +1694,16 @@ function draw(box){let days;try{days=JSON.parse(box.dataset.days)}catch(e){retur
  const slant=Math.min(60,d.wind*1.6),drops=[0,14,26,40,56,72][rain];
  if(drops){g+='<g class="rain">';
   for(let i=0;i<drops;i++){const far=i%2,x=(i*163+40)%1260-30,y=((i*71)%200)-20,len=(far?11:16)+rain*3;
-   g+='<line class="drop'+(far?' far':'')+'" x1="'+x+'" y1="'+y+'" x2="'+(x-slant*len/60).toFixed(1)+'" y2="'+(y+len)+'"/>'}
+   if(form===1||form&&i%3)g+='<circle class="flake'+(far?' far':'')+'" cx="'+x+'" cy="'+y+'" r="'+(far?1.8:2.8)+'"/>';
+   else g+='<line class="drop'+(far?' far':'')+'" x1="'+x+'" y1="'+y+'" x2="'+(x-slant*len/60).toFixed(1)+'" y2="'+(y+len)+'"/>'}
   g+='</g>'}
- g+=scape(box.dataset.region)+'</svg>';
+ // 下雪時畫積雪的山丘:台灣各區的風景(海岸、日月潭)都不是雪景
+ box.dataset.land=form===1&&rain>=2?'':box.dataset.region||'';g+=scape(box.dataset.land)+'</svg>';
  const word=d.day===today?'今天':d.day>today?'接下來':'最近一筆';
  const who=box.dataset.name?box.dataset.name+' · ':'';
- const snowy=d.hi<=2&&d.pop>=20;
- g+='<div class="cap"><span class="when">'+who+word+' '+(+d.day.slice(5,7))+'/'+(+d.day.slice(8,10))+'</span><b>'+d.sky+(snowy?'<small>(可能是雪)</small>':'')+'</b>'
-  +'<span class="t">'+d.hi+'° <i>/ '+d.lo+'°</i></span><span class="p">降雨機率 '+d.pop+'%</span></div>';
+ const fall={snow:'降雪',mixed:'降水'}[d.form]||'降雨';
+ g+='<div class="cap"><span class="when">'+who+word+' '+(+d.day.slice(5,7))+'/'+(+d.day.slice(8,10))+'</span><b>'+d.sky+'</b>'
+  +'<span class="t">'+d.hi+'° <i>/ '+d.lo+'°</i></span><span class="p">'+fall+'機率 '+d.pop+'%</span></div>';
  box.className='hero '+tone;box.innerHTML=g;box.dataset.wind=d.wind;
  Object.assign(box.dataset,{sky:d.sky,pop:d.pop,hi:d.hi,lo:d.lo,tone})}
 function move(box){if(calm||!window.anime)return;
@@ -1587,8 +1712,9 @@ function move(box){if(calm||!window.anime)return;
   direction:'alternate',easing:'easeInOutSine',loop:true}))});
  const rays=box.querySelector('.rays');if(rays)live.push(anime({targets:rays,rotate:360,duration:90000,easing:'linear',loop:true}));
  const glow=box.querySelector('.glow');if(glow)live.push(anime({targets:glow,scale:[1,1.12],opacity:[0.22,0.36],duration:4200,direction:'alternate',easing:'easeInOutSine',loop:true}));
- const drops=box.querySelectorAll('.drop');
- drops.forEach((el,i)=>{const a=anime({targets:el,translateY:[-70,270],duration:760+(i*53)%420,easing:'linear',loop:true});
+ const drops=box.querySelectorAll('.drop,.flake');
+ drops.forEach((el,i)=>{const snow=el.tagName==='circle';
+  const a=anime({targets:el,translateY:[-70,270],translateX:snow?[0,(i%5-2)*16]:0,duration:snow?6200+(i*331)%4200:760+(i*53)%420,easing:'linear',loop:true});
   a.seek(((i*197)%1000)/1000*a.duration);live.push(a)})}
 // 只讓目前看得到的那個地點動,切換地點時重畫
 window.heroPause=function(){live.forEach(a=>a.pause());live=[]};
@@ -1605,7 +1731,7 @@ THREE_URL = "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.j
 
 # 華麗版的天氣背景:用開源的 three.js(MIT 授權)在整個頁面後面畫一個 WebGL 天氣場景——
 # 上緣依天氣染色的天空、有景深與視差的雲、帶光暈與光芒的太陽、隨風傾斜的雨絲、大雨時的閃電、
-# 冰點以下的雪,跟著畫面上那個地點今天的天氣變化。橫幅變成半透明的窗,透出後面的天氣。
+# 會下雪的日子的雪花,跟著畫面上那個地點今天的天氣變化。橫幅變成半透明的窗,透出後面的天氣。
 # 整頁只有一個畫布(一個 WebGL),解析度最多 1.25 倍。three.js 壓縮後約 166 KB:頁面載入完、
 # 瀏覽器閒下來才下載;讀者關閉動態效果、開省流量、網路是 2G、記憶體小於 2 GB 或不支援 WebGL
 # 時完全不載入。頁首有開關,讀者可以自己關掉(記在瀏覽器裡)。
@@ -1615,8 +1741,7 @@ const calm=matchMedia('(prefers-reduced-motion: reduce)').matches,conn=navigator
 const weak=conn.saveData||/2g$/.test(conn.effectiveType||'')||(navigator.deviceMemory&&navigator.deviceMemory<2);
 function hasGL(){try{const c=document.createElement('canvas');return !!(c.getContext('webgl2')||c.getContext('webgl'))}catch(e){return false}}
 function idle(f){'requestIdleCallback' in window?requestIdleCallback(f,{timeout:3000}):setTimeout(f,800)}
-const SCENE={'晴':[1,0,0],'晴時多雲':[1,1,0],'多雲':[0,2,0],'陰':[0,3,0],'晴偶陣雨':[1,1,1],'多雲偶雨':[0,2,1],
- '可能有雨':[0,3,2],'有雨':[0,3,3],'明顯降雨':[0,3,4],'大雨':[0,3,5]};
+const SCENE=window.wxScene;
 let T=null,bg=null,key='',last=null;
 const toggle=document.getElementById('fxtoggle');
 function wanted(){try{return localStorage.getItem('bgfx')!=='off'}catch(e){return true}}
@@ -1649,7 +1774,7 @@ function cloudTexture(T,seed){const c=document.createElement('canvas');c.width=2
 // 高速氣流線;往下穿過雲層時有一層霧;到了頁尾,下雨天地面濺起水花、晴天有斜射的光束、
 // 下雪天積起一層雪。這一週有低壓或颱風接近時,上方多一個慢慢旋轉的螺旋雲帶。
 function scene(T,d){
- const [sun,cloud,rain0]=SCENE[d.sky]||[0,2,0],wind=+d.wind||0,cold=+d.hi<=2&&+d.pop>=20;
+ const [sun,cloud,rain0,form=0]=SCENE[d.sky]||[0,2,0],wind=+d.wind||0;
  const dark=matchMedia('(prefers-color-scheme: dark)').matches,tone=d.tone||'mild';
  const canvas=document.createElement('canvas');canvas.className='bg3d';canvas.setAttribute('aria-hidden','true');document.body.prepend(canvas);
  const R=new T.WebGLRenderer({canvas,alpha:true,antialias:false,powerPreference:'low-power'});
@@ -1657,7 +1782,7 @@ function scene(T,d){
  const S=new T.Scene(),cam=new T.OrthographicCamera(0,1,1,0,-10,10);
  let W=1,H=1,U=200;const clouds=[],r=rnd(+(d.hi||7)*131+(+d.pop||3)*17+(d.sky||'').length),u=(v)=>({value:v});
  // 天色:上緣染色,往下漸漸透明,不影響內文
- const SKY={clear:[.55,.76,.93],mild:[.66,.77,.86],grey:[.6,.67,.72],wet:[.42,.5,.55]},DSKY={clear:[.1,.22,.34],mild:[.12,.21,.28],grey:[.15,.19,.22],wet:[.1,.14,.17]};
+ const SKY={clear:[.55,.76,.93],mild:[.66,.77,.86],grey:[.6,.67,.72],wet:[.42,.5,.55],snow:[.56,.65,.74]},DSKY={clear:[.1,.22,.34],mild:[.12,.21,.28],grey:[.15,.19,.22],wet:[.1,.14,.17],snow:[.13,.19,.25]};
  const skyMesh=new T.Mesh(new T.PlaneGeometry(1,1),new T.ShaderMaterial({transparent:true,depthWrite:false,
   uniforms:{uC:u(new T.Vector3(...((dark?DSKY:SKY)[tone]||SKY.mild))),uA:u(dark?.6:.5)},
   vertexShader:'varying float v;void main(){v=uv.y;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
@@ -1674,12 +1799,12 @@ function scene(T,d){
   sunMesh.renderOrder=0;S.add(sunMesh)}
  // 雲:三種形狀、遠近三層,只在畫面上方
  const n=[0,6,11,16][cloud],tex=[cloudTexture(T,11),cloudTexture(T,37),cloudTexture(T,73)];
- const shade={clear:[1,1,1],mild:[.97,.98,1],grey:[.86,.89,.91],wet:[.68,.73,.76]}[tone]||[.9,.92,.94];
+ const shade={clear:[1,1,1],mild:[.97,.98,1],grey:[.86,.89,.91],wet:[.68,.73,.76],snow:[.88,.92,.96]}[tone]||[.9,.92,.94];
  for(let i=0;i<n;i++){const depth=i/Math.max(1,n-1),m=new T.Mesh(new T.PlaneGeometry(1,1),new T.MeshBasicMaterial({map:tex[i%3],transparent:true,depthWrite:false,
-   opacity:.4+depth*.42,color:new T.Color(...shade.map(c=>c*(dark?.55:1)*(1-depth*(cloud>=3?.18:.06))))}));
+   opacity:.4+depth*.42,color:new T.Color(...shade.map(c=>c*(dark?.11:1)*(1-depth*(cloud>=3?.18:.06))))}));
   m.userData={depth,x:r(),y:.08+r()*.85,w:.8+r()*.6,speed:(4+depth*16)*(.5+Math.min(wind,40)/14)};m.renderOrder=1+depth*10;S.add(m);clouds.push(m)}
  // 雨:位置在 GPU 上依時間算;數量依畫面面積調整,上限 1600 條
- const base=cold?0:[0,160,340,560,820,1100][rain0];let rainU=null,snowU=null;
+ const base=form===1?0:[0,160,340,560,820,1100][rain0]*(form?.4:1);let rainU=null,snowU=null;
  const area=()=>Math.max(.4,Math.min(2.2,innerWidth*innerHeight/(1200*700)));
  if(base){const drops=Math.min(1600,Math.round(base*area())),pos=new Float32Array(drops*6),seed=new Float32Array(drops*8),end=new Float32Array(drops*2);
   for(let i=0;i<drops;i++){const a=[r()*3000,r()*2000,340+r()*320,7+r()*15];for(let k=0;k<2;k++){seed.set(a,(i*2+k)*4);end[i*2+k]=k}}
@@ -1692,18 +1817,18 @@ function scene(T,d){
     'p+=aEnd*vec2(uS*len,-len);vA=aEnd*(.45+aSeed.w/22.);gl_Position=projectionMatrix*modelViewMatrix*vec4(p,.5,1.);}',
    fragmentShader:'uniform float uA;uniform vec3 uC;varying float vA;void main(){gl_FragColor=vec4(uC,vA*uA);}'}));
   m.renderOrder=20;S.add(m)}
- // 雪:冰點以下又有降水時
- if(cold){const k=Math.min(900,Math.round([0,120,220,320,420,520][Math.max(1,rain0)]*area())),pos=new Float32Array(k*3),sd=new Float32Array(k*4);
+ // 雪:淺色背景下,飄到下半頁的雪花帶一點藍,才看得見
+ if(form){const k=Math.min(900,Math.round([0,120,220,320,420,520][rain0]*area())),pos=new Float32Array(k*3),sd=new Float32Array(k*4);
   for(let i=0;i<k;i++)sd.set([r()*3000,r()*2000,18+r()*30,1.5+r()*2.5],i*4);
   const g=new T.BufferGeometry();g.setAttribute('position',new T.BufferAttribute(pos,3));g.setAttribute('aSeed',new T.BufferAttribute(sd,4));
-  snowU={uT:u(0),uW:u(1),uH:u(1),uP:u(R.getPixelRatio())};
+  snowU={uT:u(0),uW:u(1),uH:u(1),uP:u(R.getPixelRatio()),uC:u(dark?new T.Vector3(1,1,1):new T.Vector3(.6,.73,.87))};
   const m=new T.Points(g,new T.ShaderMaterial({transparent:true,depthWrite:false,uniforms:snowU,
-   vertexShader:'uniform float uT,uW,uH,uP;attribute vec4 aSeed;void main(){float fall=mod(aSeed.y+uT*aSeed.z,uH+20.);'+
-    'vec2 p=vec2(mod(aSeed.x+sin(uT*.8+aSeed.x)*12.,uW),uH+10.-fall);gl_PointSize=aSeed.w*uP*1.6;gl_Position=projectionMatrix*modelViewMatrix*vec4(p,.6,1.);}',
-   fragmentShader:'void main(){float d=length(gl_PointCoord-.5);gl_FragColor=vec4(1.,1.,1.,smoothstep(.5,.15,d)*.85);}'}));
+   vertexShader:'uniform float uT,uW,uH,uP;attribute vec4 aSeed;varying float vY;void main(){float fall=mod(aSeed.y+uT*aSeed.z,uH+20.);'+
+    'vec2 p=vec2(mod(aSeed.x+sin(uT*.8+aSeed.x)*12.,uW),uH+10.-fall);vY=p.y/uH;gl_PointSize=aSeed.w*uP*1.9;gl_Position=projectionMatrix*modelViewMatrix*vec4(p,.6,1.);}',
+   fragmentShader:'uniform vec3 uC;varying float vY;void main(){float d=length(gl_PointCoord-.5);gl_FragColor=vec4(mix(uC,vec3(1.),smoothstep(.5,.85,vY)),smoothstep(.5,.15,d)*.85);}'}));
   m.renderOrder=20;S.add(m)}
  // 閃電:大雨時偶爾一次,背景微微亮起,上方出現一道分岔的電光(亮度壓低,不刺眼)
- const storm=rain0>=4&&!cold;let flash=null,bolt=null,nextFlash=3+r()*5,flashAt=-9;
+ const storm=rain0>=4&&!form;let flash=null,bolt=null,nextFlash=3+r()*5,flashAt=-9;
  if(storm){flash=new T.Mesh(new T.PlaneGeometry(1,1),new T.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:0,depthWrite:false}));flash.renderOrder=30;S.add(flash);
   bolt=new T.Line(new T.BufferGeometry(),new T.LineBasicMaterial({color:0xf4f8ff,transparent:true,opacity:0}));bolt.renderOrder=31;S.add(bolt)}
  function newBolt(){const pts=[];let x=W*(.1+r()*.8),y=H;while(y>H-U*1.8){pts.push(new T.Vector3(x,y,0));y-=U*(.12+r()*.16);x+=(r()-.5)*U*.35}
@@ -1753,7 +1878,7 @@ function scene(T,d){
   m.renderOrder=11;S.add(m);beamU.mesh=m}
  // 地面:下雪天積起的一層雪
  let snowBed=null;
- if(cold){snowBed=new T.Mesh(new T.PlaneGeometry(1,1),new T.ShaderMaterial({transparent:true,depthWrite:false,uniforms:{uP:u(0)},
+ if(form===1){snowBed=new T.Mesh(new T.PlaneGeometry(1,1),new T.ShaderMaterial({transparent:true,depthWrite:false,uniforms:{uP:u(0)},
   vertexShader:'varying vec2 v;void main(){v=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
   fragmentShader:'uniform float uP;varying vec2 v;void main(){float edge=.55+sin(v.x*23.)*.06+sin(v.x*57.)*.03;'+
    'gl_FragColor=vec4(1.,1.,1.,smoothstep(edge,edge-.08,v.y)*.85*smoothstep(.6,1.,uP));}'}));
@@ -1833,16 +1958,18 @@ const KINDS=[
  ['h2, p.lede',hide,{opacity:[0,base],translateX:[-18,0],delay:anime.stagger(80),duration:600}],
  ['.week, .stg, .pd, .reason, .why-row, details.how, .sheet, svg[viewBox^="0 0 760"]',hide,{opacity:[0,base],translateY:[22,0],delay:anime.stagger(80),duration:620}],
  ['tbody tr, .view ul > li, .page ul > li',hide,{opacity:[0,base],translateX:[-12,0],delay:anime.stagger(30),duration:420}]];
+// 長條先縮成 0 再長出來;縮成 0 的東西瀏覽器判斷不到「進入畫面」,會一直空著,所以改看它外面的那一格
+const spot=el=>el.matches('i')?el.parentElement:el;
 let io=null;
 function watch(){if(io)return io;
  io=new IntersectionObserver(es=>{const groups=new Map();
-  es.forEach(e=>{if(!e.isIntersecting)return;io.unobserve(e.target);const k=e.target.dataset.fxk;if(!groups.has(k))groups.set(k,[]);groups.get(k).push(e.target)});
-  groups.forEach((els,k)=>anime(Object.assign({targets:els,easing:'easeOutCubic',complete:settle(els)},KINDS[k][2])))},{threshold:.08});
+  es.forEach(e=>{if(!e.isIntersecting)return;io.unobserve(e.target);const el=e.target.fxBar||e.target,k=el.dataset.fxk;if(!groups.has(k))groups.set(k,[]);groups.get(k).push(el)});
+  groups.forEach((els,k)=>anime(Object.assign({targets:els,easing:'easeOutCubic',complete:settle(els)},KINDS[k][2])))},{rootMargin:'0px 0px -40px 0px'});
  return io}
 window.fxRun=function(){const box=root();if(!box)return;liveIcons(box);
  if(calm||!window.anime||!('IntersectionObserver' in window))return;const w=watch();
  KINDS.forEach(([sel,prime],k)=>box.querySelectorAll(sel).forEach(el=>{
-  if(el.dataset.fxk||!el.getClientRects().length)return;el.dataset.fxk=k;el.dataset.op=getComputedStyle(el).opacity;prime(el);w.observe(el)}));
+  if(el.dataset.fxk||!el.getClientRects().length)return;const at=spot(el);if(at!==el)at.fxBar=el;el.dataset.fxk=k;el.dataset.op=getComputedStyle(el).opacity;prime(el);w.observe(at)}));
  // 橫幅上的高溫由低溫往上數,像電視氣象的數字跳動
  box.querySelectorAll('.hero .cap .t').forEach(t=>{if(t.dataset.fx)return;t.dataset.fx='1';
   const m=t.textContent.match(/(-?\\d+)°\\s*\\/\\s*(-?\\d+)°/);if(!m)return;const hi=+m[1],lo=+m[2],o={v:lo};
@@ -1881,7 +2008,7 @@ const sources={
    url:'https://www.jma.go.jp/bosai/jmatile/data/nowc/'+f.basetime+'/none/'+f.validtime+'/surf/hrpns/{z}/{x}/{y}.png',
    opt:{minNativeZoom:4,maxNativeZoom:10}}))}};
 function draw(){layers.forEach((l,i)=>l.setOpacity(i===at?0.7:0));
- if(frames[at]){label.textContent='雷達時間 '+new Date(frames[at].t).toLocaleString('zh-TW',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false});if(window.i18nApply)i18nApply()}}
+ if(frames[at]){label.textContent='雷達時間 '+new Date(frames[at].t).toLocaleString('zh-TW',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});if(window.i18nApply)i18nApply()}}
 function tick(){timer=null;if(!frames.length||!running||!shown())return;at=(at+1)%frames.length;draw();
  timer=setTimeout(tick,at===frames.length-1?1800:600)}
 function stop(){clearTimeout(timer);timer=null}
@@ -1941,11 +2068,12 @@ def _glance(
                 cells += f'<td data-day="{day}">–</td>'
                 continue
             hi, lo, pop = d["tmax"]["p50"], d["tmin"]["p50"], d["pop"]
-            tip = f"{n} {_day(day)}\n{d['sky']},高溫 {hi:.0f}°C、低溫 {lo:.0f}°C\n降雨機率 {pop:.0%},信心度{d.get('confidence_label', '')}"
+            form = d.get("form", pt.RAIN)
+            tip = f"{n} {_day(day)}\n{d['sky']},高溫 {num(hi)}°C、低溫 {num(lo)}°C\n{pt.say('降雨機率', form)} {pop:.0%},信心度{d.get('confidence_label', '')}"
             cells += (
                 f'<td data-day="{day}" data-tip="{esc(tip)}">{_icon(d["sky"])}<span class="sk">{esc(d["sky"])}</span>'
-                f'<span class="tt"><b>{hi:.0f}°</b> / {lo:.0f}°</span>'
-                f'<span class="pb" aria-hidden="true"><i style="width:{pop * 100:.0f}%"></i></span><small>降雨 {pop:.0%}</small></td>'
+                f'<span class="tt"><b>{num(hi)}°</b> / {num(lo)}°</span>'
+                f'<span class="pb" aria-hidden="true"><i style="width:{pop * 100:.0f}%"></i></span><small>{pt.say("降雨", form)} {pop:.0%}</small></td>'
             )
         row_tz = f' data-tz="{esc(zones[n])}"' if zones.get(n) else ""
         body += f'<tr data-place="{esc(n)}"{row_tz}><th><a href="#/place/{index[n]}/summary">{esc(n)}</a></th>{cells}</tr>'
@@ -1964,17 +2092,20 @@ def _why(names: list[str], payloads: dict[str, dict], index: dict[str, int]) -> 
         stages = payloads[n]["briefing"].get("stages") or []
         chips = "".join(
             f'<li class="{"fair" if st.get("stable") else "wet"}"><b>{esc(briefing._span(st["days"]))}</b>'
-            f'{esc(st["headline"])}<small>{esc(plain.system_words(st["headline"]))}</small></li>'
+            f'{esc(st["headline"])}<small>{esc(st.get("plain") or plain.system_words(st["headline"]))}</small></li>'
             for st in stages
         )
         rows.append(f'<div class="why-row" data-place="{esc(n)}"><a href="#/place/{index[n]}/synoptic">{esc(n)}</a><ol>{chips}</ol></div>')
     return '<div class="why">' + "".join(rows) + "</div>"
 
 
+HIGHLAND = 1000.0  # 公尺;這個高度以上的地點,橫幅不畫平地與海岸的風景
+
+
 def _region_of(payload: dict) -> str | None:
-    """地點在台灣的哪一區(北部、中部、南部、東部、離島);國外是 None。橫幅依此畫當地的風景。"""
+    """橫幅要畫台灣哪一區的風景(北部、中部、南部、東部、離島);國外與高山(例如玉山、合歡山)是 None,畫一般的山丘。"""
     loc = payload.get("location") or {}
-    if loc.get("latitude") is None or loc.get("longitude") is None:
+    if loc.get("latitude") is None or loc.get("longitude") is None or (loc.get("elevation") or 0) >= HIGHLAND:
         return None
     return briefing.region(loc["latitude"], loc["longitude"])
 
@@ -1996,6 +2127,7 @@ def _cross_lede(names: list[str], payloads: dict[str, dict]) -> str:
                 "longitude": payloads[n]["location"].get("longitude") or 0.0,
                 "roles": payloads[n]["briefing"]["roles"],
                 "pops": {d["day"]: d["pop"] for d in payloads[n]["days"]},
+                "forms": {d["day"]: d.get("form", pt.RAIN) for d in payloads[n]["days"]},
             }
             for n in names
         ]
@@ -2019,9 +2151,10 @@ def _overview_body(names: list[str], payloads: dict[str, dict], index: dict[str,
         f'<tr data-places="{esc(json.dumps(ps, ensure_ascii=False))}"><th>{esc(h)}</th><td>{esc(w)}</td><td class="where">{esc("、".join(ps))}</td></tr>'
         for (h, w), ps in merged.items()
     )
+    every = pt.combine((d.get("form", pt.RAIN), d["pop"]) for n in names for d in payloads[n]["days"])
     hazards = (
-        f'<div class="scroll hazards"{"" if merged else " hidden"}><table><thead><tr><th>危害</th><th>時間</th><th>地點</th></tr></thead><tbody>{rows}</tbody></table></div>'
-        f'<p class="sub nohaz"{" hidden" if merged else ""}>選的地點這一週都沒有大雨、強風或明顯降溫的訊號。</p>'
+        f'<div class="scroll hazards"{"" if merged else " hidden"}><table class="text"><thead><tr><th>危害</th><th>時間</th><th>地點</th></tr></thead><tbody>{rows}</tbody></table></div>'
+        f'<p class="sub nohaz"{" hidden" if merged else ""}>{pt.say("選的地點這一週都沒有大雨、強風或明顯降溫的訊號。", every)}</p>'
     )
     texts = "".join(
         f'<li data-place="{esc(n)}"><a href="#/place/{index[n]}/plain">{esc(n)}</a>:{esc(payloads[n]["plain"]["week"]["headline"])}</li>'
@@ -2087,6 +2220,15 @@ def _overview(names: list[str], payloads: dict[str, dict] | None) -> str:
     )
 
 
+# 整行都是註解的行。頁面的 CSS 與 JavaScript 沒有跨行的字串,也沒有跨行的註解,所以不會誤刪內容
+_NOTE_LINE = re.compile(r"(?m)^[ \t]*(?://.*|/\*(?:(?!\*/).)*\*/[ \t]*)\n")
+
+
+def _lean(code: str) -> str:
+    """拿掉 CSS 與 JavaScript 裡整行的註解:註解是給改程式的人看的,不必讓每位讀者下載(壓縮後省約 5 KB)。"""
+    return _NOTE_LINE.sub("", code)
+
+
 def build_page(sections: list[tuple], generated: datetime, failed: list[str], payloads: dict[str, dict] | None = None) -> str:
     """sections 的每一項是 (地名, HTML 區塊) 或 (地名, HTML 區塊, 緯度, 經度);有座標才會附雷達圖。
 
@@ -2119,7 +2261,7 @@ def build_page(sections: list[tuple], generated: datetime, failed: list[str], pa
         '<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>'
         f'<link rel="stylesheet" href="{FONTS}">'
         + (f'<link rel="stylesheet" href="{leaflet}.css">' if radar else "")
-        + f"<style>{CSS}{i18n.LANG_CSS}</style><script>document.documentElement.classList.add('js')</script></head><body>{ICON_SPRITE}"
+        + f"<style>{_lean(CSS + i18n.LANG_CSS)}</style><script>document.documentElement.classList.add('js')</script></head><body>{ICON_SPRITE}"
         f'<header class="top"><div class="in"><a class="brand" href="#/overview">一週天氣預報</a><nav class="nav" aria-label="主要頁面">{nav}</nav>'
         f'<p class="sub" id="fresh" data-generated="{iso}">更新於 {stamp}</p>'
         f'<button id="fxtoggle" type="button" hidden aria-pressed="true">背景動畫:開</button>{i18n.LANG_HTML}</div></header><main>{i18n.LANG_NOTE_HTML}'
@@ -2133,9 +2275,9 @@ def build_page(sections: list[tuple], generated: datetime, failed: list[str], pa
         '<button type="button" class="later">稍後</button></div>'
         + (f'<script src="{leaflet}.js"></script>' if radar else "")
         + f'<script src="{ANIME_URL}"></script>'
-        + f"<script>{script}{RADAR_JS if radar else ''}{HERO_JS}{FX_JS}</script>"
-        + f"<script>{i18n.I18N_JS}</script>"
-        + '<script type="module">' + HERO3D_JS.replace("__THREE_URL__", THREE_URL) + "</script></body></html>"
+        + f"<script>{_lean(script + (RADAR_JS if radar else '') + HERO_JS + FX_JS)}</script>"
+        + f"<script>{_lean(i18n.I18N_JS)}</script>"
+        + '<script type="module">' + _lean(HERO3D_JS).replace("__THREE_URL__", THREE_URL) + "</script></body></html>"
     )
 
 

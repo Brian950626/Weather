@@ -3,13 +3,15 @@ import io
 import json
 import math
 import re
+import shutil
 import statistics
+import subprocess
 import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from weekcast import analysis, briefing, client, history, report, upper, verify
+from weekcast import analysis, briefing, client, history, precip, report, upper, verify
 from weekcast.__main__ import main
 
 FIXTURE = str(Path(__file__).parent / "data" / "taipei_20261112.json.gz")
@@ -232,6 +234,14 @@ class BriefingTest(unittest.TestCase):
             [("ridge", "副熱帶高壓籠罩"), ("ridge", "副熱帶高壓籠罩"), ("trough", "高空槽接近"), ("front", "鋒面通過"),
              ("cold", "東北季風影響"), ("warm", "東北季風減弱、回暖"), ("front", "鋒面通過、東北季風增強")],
         )
+
+    def test_advection_is_described_in_the_order_it_happens(self):
+        def text(*values):
+            rows = [upper.UpperDay(f"2026-01-0{i}", t850=0.0, dir850=0.0, tadv850=v) for i, v in enumerate(values, 1)]
+            return dict(briefing._rationale(rows, False)[0])["850 / 925 hPa"]
+
+        self.assertIn("先暖平流、後轉冷平流,是鋒面通過的特徵", text(3.0, -3.0))
+        self.assertIn("先冷平流、後轉暖平流,冷空氣過後氣溫回升", text(-3.0, 3.0))
 
     def test_week_is_split_into_at_most_three_stages(self):
         stages = self.brief.stages
@@ -519,6 +529,28 @@ class HistoryTest(unittest.TestCase):
             {"at": (self.now - timedelta(hours=age)).isoformat(), "days": {day: {"tmax": tmax, "tmin": 20.0, "pop": pop}}}
             for age, pop in zip(ages, pops)
         ]
+
+    def test_history_covers_half_a_month_however_often_it_updates(self):
+        """每 3 小時更新一次時,固定留 40 次只剩 5 天,校驗會缺比較遠的時效。"""
+        from dataclasses import replace
+
+        rows, start = [], self.now - timedelta(days=20)
+        for step in range(20 * 8 + 1):
+            at = start + timedelta(hours=3 * step)
+            days = [replace(fc, day=(at.date() + timedelta(days=i)).isoformat()) for i, fc in enumerate(self.forecast)]
+            rows = history.extend(rows, days, at)
+        self.assertLessEqual(len(rows), 40)
+        self.assertEqual(rows, sorted(rows, key=lambda r: r["at"]))
+        age = lambda r: self.now - datetime.fromisoformat(r["at"])
+        self.assertEqual(sum(age(r) <= timedelta(days=3) for r in rows), 25)  # 最近 3 天每一次都在
+        observed = {(self.now.date() - timedelta(days=i)).isoformat(): {"tmax": 20.0, "tmin": 14.0, "rain": 0.0} for i in range(1, 9)}
+        self.assertEqual({s.lead: s.count for s in verify.verify(rows, observed).scores}, {lead: 8 for lead in range(1, 7)})
+
+    def test_broken_history_rows_are_dropped(self):
+        good = {"at": (self.now - timedelta(hours=6)).isoformat(), "days": {"2026-11-12": {"tmax": 25.0, "tmin": 20.0, "pop": 0.1}}}
+        rows = history.extend([{"at": "?"}, {"days": {}}, {"at": self.now.isoformat(), "days": {}}, good], self.forecast, self.now)
+        self.assertEqual(rows[0], good)
+        self.assertEqual(len(rows), 2)
 
     def test_repeated_revisions_in_one_direction_are_a_trend(self):
         target = self.forecast[4]  # 11/16,降雨機率 72%
@@ -1077,6 +1109,31 @@ class PeriodTest(unittest.TestCase):
         rows = periods.period_forecast(self.raw([5.0, 0.4, 0.3, 0.1, 0.0, 0.1, 0.1, 0.1, 0.3]), 1)
         self.assertAlmostEqual(sum(r.precip.p50 for r in rows), 1.4)
 
+    def test_daily_totals_are_rebuilt_from_the_three_hourly_steps(self):
+        """資料來源的每日雨量早了 3–9 小時,傍晚的雨會算到隔天;要用每 3 小時的資料重算。"""
+        from weekcast import periods
+
+        raw = self.raw([4.0, -0.1, 0, 0, 0, 0, 1.0, 2.0, 3.0])  # 標示 00:00 的 4 mm 是前一天晚上下的
+        days = ["2026-01-01", "2026-01-02"]
+        ens = analysis.parse(make_raw(days, {"ncep_gefs025": simple_system([[20.0, 21.0]] * 2, [[4.9, 5.0]] * 2)}))
+        periods.refine_daily(ens, raw)
+        self.assertEqual(ens.daily["GEFS"]["precipitation_sum"], [[6.0, 5.0]] * 2)  # 1/2 沒有涵蓋到,保留原本的值
+        by_period = sum(r.precip.p50 for r in periods.period_forecast(raw, 1))
+        self.assertAlmostEqual(analysis.daily_forecast(ens)[0].precip.p50, by_period)
+
+    def test_place_page_uses_the_rebuilt_daily_totals(self):
+        from weekcast import periods, site
+
+        bundle = client.load_raw(FIXTURE)
+        _, data = site.build_place("台北", bundle["surface"], None, 7, bundle["periods"])
+        rows = periods.by_day(periods.period_forecast(bundle["periods"], 7))
+        for day in data["days"][:6]:
+            wettest = max(p.pop for p in rows[day["day"]].values())
+            self.assertGreaterEqual(day["pop"], wettest - 0.35)  # 整天的門檻是 1 mm、時段是 0.5 mm,不會差太多
+        # 高空或時段資料壞掉時仍然給得出逐日預報
+        _, plain_data = site.build_place("台北", bundle["surface"], None, 7, {"hourly": {}})
+        self.assertEqual(len(plain_data["days"]), 7)
+
     def test_period_without_its_last_step_has_no_rain_total(self):
         from weekcast import periods
 
@@ -1236,6 +1293,17 @@ class PlainSummaryTest(unittest.TestCase):
         cls.upper = upper.analyse(load_upper(), 25.0, 7)
         cls.periods = periods.period_forecast(client.load_raw(FIXTURE)["periods"], 7)
         cls.days = plain.plain_days(cls.forecast, cls.upper, cls.periods)
+
+    def test_every_part_of_the_page_agrees_on_which_days_are_windy(self):
+        day = lambda i, gust: analysis.DayForecast(**{
+            **self.forecast[0].__dict__, "day": f"2026-01-0{i + 1}", "lead": i, "gust": analysis.Spread(gust, gust, gust), "wind": analysis.Spread(20, 20, 20)})
+        week = [day(i, gust) for i, gust in enumerate((62, 58, 61, 30))]  # 1/2 的 58 km/h 還不到門檻
+        self.assertEqual([fc.windy for fc in week], [True, False, True, False])
+        self.assertIn("1/1(四)、1/3(六)風大", self.plain.week_summary(week).watch)
+        self.assertEqual(["風大,騎車和海邊活動要小心" in self.plain._advice(fc, None, None) for fc in week], [True, False, True, False])
+        self.assertIn("強風:1/1(四)、1/3(六) 風勢較大。", report.highlights(week))
+        roles = [briefing.DayRole(fc.day, "ridge", "") for fc in week]
+        self.assertIn(("強風", "1/1(四)、1/3(六)"), [(name, when) for name, when, _ in briefing.hazards(week, roles)])
 
     def test_one_entry_per_day_without_jargon(self):
         self.assertEqual([d.day for d in self.days], [f.day for f in self.forecast])
@@ -1412,7 +1480,8 @@ class ReadabilityTest(unittest.TestCase):
     def test_phone_layout_rules_exist(self):
         css = self.page[self.page.index("@media (max-width:760px)"):]
         self.assertIn(".tabs{position:static;flex-wrap:wrap", css)  # 七個分頁都看得到
-        self.assertIn('grid-template-areas:"date wx temp" "pop pop conf"', css)  # 時間軸每天一列
+        self.assertIn(".ribbon{grid-template-columns:minmax(0,1fr)", css)  # 時間軸每天一列,而且不會被長字撐到外框外面
+        self.assertIn(".d::before{content:\"\";order:1;flex:0 0 100%", css)  # 日期、天氣、氣溫一行,機率與信心度下一行
 
     def test_radar_pin_is_not_stretched_by_chart_styles(self):
         self.assertIn("#map svg{display:inline;min-width:0;width:auto}", self.page)
@@ -1538,12 +1607,13 @@ class WeatherIconTest(unittest.TestCase):
         cloudy, clear = analysis.Spread(90, 90, 90), analysis.Spread(10, 10, 10)
         rain = lambda mm: analysis.Spread(mm, mm, mm)
         produced = {
-            analysis.describe_sky(pop, rain(mm), cloud)
+            analysis.describe_sky(pop, rain(mm), cloud, form, rain(mm * 0.7))
             for pop in (0.05, 0.25, 0.5, 0.9)
             for mm in (0, 12, 60)
             for cloud in (clear, analysis.Spread(40, 40, 40), analysis.Spread(70, 70, 70), cloudy, None)
+            for form in (precip.RAIN, precip.MIXED, precip.SNOW)
         }
-        self.assertGreaterEqual(len(produced), 10)
+        self.assertEqual(produced, set(self.site.ICON_FOR))  # 沒有漏畫的用語,也沒有用不到的圖示
         for sky in produced:
             self.assertIn(sky, self.site.ICON_FOR, sky)
             self.assertIn(self.site.ICON_FOR[sky], self.site.ICON_SHAPES)
@@ -1590,7 +1660,7 @@ class WeatherIconTest(unittest.TestCase):
     def test_about_page_explains_the_icons(self):
         about = self.page[self.page.index('<section class="page" data-page="about"'):]
         self.assertIn("<h2>天氣圖示</h2>", about)
-        self.assertEqual(about[about.index('class="icons"'):about.index("<h2>名詞解釋</h2>")].count('class="ico"'), 9)
+        self.assertEqual(about[about.index('class="icons"'):about.index("<h2>名詞解釋</h2>")].count('class="ico"'), 12)
 
 
 class WorldPlacesTest(unittest.TestCase):
@@ -1638,15 +1708,6 @@ class WorldPlacesTest(unittest.TestCase):
         row = lambda day, regime, trough: upper.UpperDay(day=day, regime=regime, trough=trough)
         self.assertIsNone(upper.trough_passage([row("d1", "槽前", None), row("d2", "槽後", 20.0)]))
         self.assertIsNone(upper.trough_passage([row("d1", "平直", None), row("d2", "脊線上", None)]))
-
-    def test_freezing_wet_day_mentions_snow(self):
-        from weekcast import plain
-
-        fc = analysis.daily_forecast(load_surface(), 7)[3]
-        cold = analysis.DayForecast(**{**fc.__dict__, "pop": 0.8, "tmax": analysis.Spread(-3, -1, 1), "tmin": analysis.Spread(-9, -7, -5)})
-        self.assertIn("降下來的可能是雪", plain._weather(cold, None, None))
-        mild = analysis.DayForecast(**{**fc.__dict__, "pop": 0.8})
-        self.assertNotIn("雪", plain._weather(mild, None, None))
 
     def test_tropical_wording_is_not_used_at_high_latitudes(self):
         from weekcast import briefing, plain
@@ -1721,6 +1782,22 @@ class EffectsTest(unittest.TestCase):
         self.assertLess(len(gzip.compress(self.page.encode("utf-8"))), 74_000)
         self.assertLess(len(self.site.FX_JS.encode("utf-8")), 4_000)
 
+    def test_code_comments_are_not_sent_to_readers(self):
+        code = " // 整行註解\nlet a='https://x.y/z'; // 行尾的留著\n/* 一行 */\n.a{b:url(//x.y)} /* 留著 */\n"
+        self.assertEqual(self.site._lean(code), "let a='https://x.y/z'; // 行尾的留著\n.a{b:url(//x.y)} /* 留著 */\n")
+        self.assertNotRegex(self.page, r"(?m)^\s*(?://|/\*)")
+
+    @unittest.skipUnless(shutil.which("node"), "需要 Node.js 才能檢查網頁上的程式")
+    def test_scripts_on_the_page_have_no_syntax_errors(self):
+        scripts = re.findall(r"<script(?: type=\"(module)\")?>(.*?)</script>", self.page, re.S)
+        self.assertEqual([kind for kind, _ in scripts], ["", "", "", "module"])
+        with tempfile.TemporaryDirectory() as tmp:
+            for i, (kind, code) in enumerate(scripts):
+                path = Path(tmp) / f"{i}.{'mjs' if kind else 'js'}"
+                path.write_text(code, encoding="utf-8")
+                done = subprocess.run([shutil.which("node"), "--check", str(path)], capture_output=True, text=True, timeout=60)
+                self.assertEqual(done.returncode, 0, done.stderr[-800:])
+
     def test_everything_respects_reduced_motion(self):
         self.assertIn("if(calm||!window.anime||!('IntersectionObserver' in window))return", self.site.FX_JS)
         css = self.page[self.page.index("<style>"):self.page.index("</style>")]
@@ -1746,6 +1823,11 @@ class EffectsTest(unittest.TestCase):
         self.assertEqual(overview.count('<div class="hero"'), 1)
         self.assertIn('data-name="台北"', overview)
         self.assertLess(overview.index('class="hero"'), overview.index('class="glance"'))
+
+    def test_bars_are_watched_through_their_visible_box(self):
+        # 長條先縮成 0 寬再長出來;縮成 0 的元素瀏覽器永遠不會回報「進入畫面」,要改看外面那一格
+        self.assertIn("const spot=el=>el.matches('i')?el.parentElement:el", self.site.FX_JS)
+        self.assertIn("w.observe(at)", self.site.FX_JS)
 
     def test_looked_up_places_get_effects_too(self):
         self.assertIn("if(window.fxRun)fxRun()", self.page)
@@ -1905,6 +1987,7 @@ class TaiwanScenery(unittest.TestCase):
         self.assertEqual(self.site._region_of({"location": {"latitude": 22.37, "longitude": 120.59}}), "南部")  # 枋寮
         self.assertEqual(self.site._region_of({"location": {"latitude": 23.98, "longitude": 121.6}}), "東部")  # 花蓮
         self.assertIsNone(self.site._region_of({"location": {"latitude": 35.69, "longitude": 139.69}}))  # 東京
+        self.assertIsNone(self.site._region_of({"location": {"latitude": 23.5, "longitude": 121.0, "elevation": 3259.0}}))  # 玉山:不畫海岸
         self.assertIsNone(self.site._region_of({"location": {}}))
 
     def test_each_region_has_its_own_scene(self):
@@ -1912,7 +1995,9 @@ class TaiwanScenery(unittest.TestCase):
         for region, scene in (("北部", "north()"), ("中部", "central()"), ("南部", "south()"), ("東部", "east()")):
             self.assertIn(f"if(region==='{region}')return {scene}", js)
         self.assertIn('class="hill far"', js)  # 其他地方仍是原本的山丘
-        self.assertIn("g+=scape(box.dataset.region)+'</svg>'", js)
+        self.assertIn("g+=scape(box.dataset.land)+'</svg>'", js)
+        # 下雪的日子不畫各區的風景(海岸、日月潭),改畫一般的山丘
+        self.assertIn("box.dataset.land=form===1&&rain>=2?'':box.dataset.region||''", js)
         # 只切換預設地點時,換上那個地點的風景
         self.assertIn("if(d.region)h.dataset.region=d.region", self.site.JS)
 
@@ -1955,16 +2040,15 @@ class WeatherSceneTest(unittest.TestCase):
         self.assertIn("Math.min(devicePixelRatio||1,1.25)", js)  # 整頁背景,解析度壓低一點省 GPU
         self.assertIn("Math.min(1600,", js)  # 雨絲數量依畫面面積調整,但有上限
 
-    def test_every_sky_wording_has_a_3d_scene(self):
-        js = self.site.HERO3D_JS
-        scene = js[js.index("const SCENE="):js.index("};", js.index("const SCENE="))]
-        for sky in self.site.ICON_FOR:
-            self.assertIn(f"'{sky}':", scene, sky)
+    def test_background_uses_the_same_scenes_as_the_banner(self):
+        # 天氣用語的畫法只有一份(橫幅的 SCENE),背景動畫直接拿來用,不會一邊下雪、一邊下雨
+        self.assertIn("const SCENE=window.wxScene={", self.site.HERO_JS)
+        self.assertIn("const SCENE=window.wxScene;", self.site.HERO3D_JS)
+        self.assertLess(self.page.index("window.wxScene={"), self.page.index("const SCENE=window.wxScene;"))
 
     def test_svg_banner_stays_as_the_fallback(self):
         self.assertIn(".hero.see .sun,.hero.see .drift,.hero.see .rain{display:none}", self.page)  # 背景接手時才藏 SVG
         self.assertIn("if(window.hero3d)hero3d()", self.page)
-        self.assertIn("(可能是雪)", self.page)
 
 
 class WeatherBackgroundTest(unittest.TestCase):
@@ -2071,6 +2155,16 @@ class SiteReliabilityTest(unittest.TestCase):
         self.assertIn('<tr data-place="台北" data-tz="Asia/Taipei">', body)
         self.assertIn('<tr data-place="紐約" data-tz="America/New_York">', body)
 
+    def test_looking_up_a_listed_place_goes_to_its_tab(self):
+        # 查「屏東縣枋寮鄉」要切到預設的「枋寮」,不是再加一個一樣的分頁
+        self.assertIn("let i=known(name,lat,lon);if(i<0)", self.site.JS)
+        self.assertIn("const at=known(name,lat,lon)", self.site.JS)
+
+    def test_cached_places_are_dropped_after_an_update(self):
+        # 瀏覽器存的結果帶著這次建置的編號,網站更新之後不會把新舊版的畫面混在一起
+        self.assertIn("const k=built+':'+name", self.site.JS)
+        self.assertIn("k!=='wk:scroll'&&!k.includes(built)", self.site.JS)
+
     def test_radar_loads_lazily_and_reduces_rainviewer_requests(self):
         js = self.site.RADAR_JS
         self.assertIn("if(shown())radarShow()", js)
@@ -2085,6 +2179,269 @@ class SiteReliabilityTest(unittest.TestCase):
         self.assertIn("offerNewer(d.generated)", self.site.JS)
         self.assertIn("if(document.hidden&&!busy()){reloadNow();return}", self.site.JS)
         self.assertIn("sessionStorage.setItem('wk:scroll'", self.site.JS)
+
+
+class LayoutTest(unittest.TestCase):
+    """版面與操作:各欄對齊、只用鍵盤也能操作。"""
+
+    @classmethod
+    def setUpClass(cls):
+        from weekcast import site
+
+        cls.site = site
+        with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()):
+            site.main(["台北", "--out", tmp, "--from-file", FIXTURE])
+            cls.page = (Path(tmp) / "index.html").read_text(encoding="utf-8")
+
+    def test_day_columns_share_the_same_rows(self):
+        """時間軸每一欄都是六列,用語要兩行的日子才不會把那一欄的溫度條往下推。"""
+        from html.parser import HTMLParser
+
+        class Rows(HTMLParser):
+            def __init__(self):
+                super().__init__()
+                self.stack, self.rows = [], []
+
+            def handle_starttag(self, tag, attrs):
+                if tag in ("meta", "link", "input", "img", "br"):
+                    return
+                if self.stack and self.stack[-1]:
+                    self.rows[-1] += 1
+                day = "d" in (dict(attrs).get("class") or "").split() and tag == "div"
+                self.stack.append(day)
+                if day:
+                    self.rows.append(0)
+
+            def handle_startendtag(self, tag, attrs):
+                pass
+
+            def handle_endtag(self, tag):
+                self.stack.pop()
+
+        parser = Rows()
+        parser.feed(self.page[self.page.index('<div class="ribwrap">'):self.page.index('<details class="how nums">')])
+        self.assertEqual(parser.rows, [6] * 7)
+        self.assertIn("grid-template-rows:subgrid;grid-row:2/span 6", self.site.CSS)
+
+    def test_wordy_tables_carry_their_column_names_on_phones(self):
+        """文字多的表格在手機上一筆一塊、不顯示標題列,所以每一格都要帶著自己的欄名。"""
+        tables = re.findall(r'<table class="([^"]*\bstack\b[^"]*)">(.*?)</table>', self.page, re.S)
+        self.assertGreaterEqual(len(tables), 3)
+        for _, table in tables:
+            head = re.findall(r"<th>(.*?)</th>", table[:table.index("</thead>")])
+            for row in re.findall(r"<tr>(.*?)</tr>", table[table.index("<tbody>"):], re.S):
+                self.assertEqual(re.findall(r'<td><small class="lb">(.*?)</small>', row), head[1:])
+        self.assertIn(".lb{display:none}", self.site.CSS)
+
+    def test_tabs_and_wide_tables_work_with_the_keyboard(self):
+        self.assertEqual(self.page.count('role="tabpanel"'), len(self.site.TABS))
+        for piece in ("ArrowRight:(i+1)%n", "e.key==='Delete'&&b.querySelector('.x')", "s.tabIndex=0", "if(e.key==='Tab')reach()"):
+            self.assertIn(piece, self.site.JS)
+
+    def test_midnight_is_never_written_as_24(self):
+        self.assertEqual(self.page.count("hourCycle:'h23'"), 2)
+        self.assertNotIn("hour12", self.page)
+
+
+class SnowTest(unittest.TestCase):
+    """下雪的地點要寫雪、畫雪花:形態由模式的降雪量決定,不是用氣溫猜。"""
+
+    DAYS = [f"2026-01-0{i}" for i in range(1, 8)]
+
+    @classmethod
+    def setUpClass(cls):
+        from weekcast import plain, site
+
+        cls.plain, cls.site = plain, site
+
+    def forecast(self, tmax, mm, cm, members=10):
+        """每天、每個成員都一樣的預報。cm 是 None 時,資料裡沒有降雪量。"""
+        fill = lambda v: [[v] * 7 for _ in range(members)]
+        system = simple_system(fill(tmax), fill(mm)) | ({"snowfall_sum": fill(cm)} if cm is not None else {})
+        return analysis.daily_forecast(analysis.parse(make_raw(self.DAYS, {"ncep_gefs025": system, "ecmwf_ifs025_ensemble": system})))
+
+    def test_snowfall_from_the_models_decides_the_wording(self):
+        # 同樣 1 度、同樣 4 mm 的降水,差別只在模式說裡面有多少是雪(1 mm 的水 = 0.7 cm 的雪)
+        for cm, form, sky, icon in ((2.8, "snow", "有雪", "snow"), (1.4, "mixed", "有雨或雪", "sleet"), (0.0, "rain", "有雨", "rain")):
+            fc = self.forecast(1.0, 4.0, cm)[0]
+            self.assertEqual((fc.form, fc.sky), (form, sky))
+            self.assertEqual(self.site.ICON_FOR[fc.sky], icon)
+        self.assertAlmostEqual(self.forecast(1.0, 4.0, 1.4)[0].snow_share, 0.5)
+
+    def test_amount_of_snow_is_judged_in_centimetres(self):
+        self.assertEqual([self.forecast(-5.0, cm / 0.7, cm)[0].sky for cm in (2.0, 6.0, 20.0)], ["有雪", "明顯降雪", "大雪"])
+        self.assertEqual(self.forecast(-5.0, 20 / 0.7, 20.0)[0].pop_heavy_snow, 1.0)
+
+    def test_without_snowfall_data_the_temperature_decides(self):
+        self.assertEqual([self.forecast(t, 4.0, None)[0].sky for t in (-3.0, 1.5, 8.0)], ["有雪", "有雨或雪", "有雨"])
+
+    def test_a_few_wet_members_do_not_set_the_type(self):
+        # 100 個成員只有 5 個有降水、下的是雨;零下 10 度的地方不能因此寫「不會下雨」
+        water, snow = {"A": [2.0] * 5 + [0.0] * 95}, {"A": [0.0] * 100}
+        self.assertIsNone(precip.share(water, snow, 1.0))
+        self.assertEqual(precip.classify(None, -10.0), precip.SNOW)
+        self.assertEqual(precip.share({"A": [2.0] * 50 + [0.0] * 50}, snow, 1.0), 0.0)
+
+    def test_periods_tell_rain_from_snow_too(self):
+        from weekcast import periods
+
+        times = [f"2026-01-01T{h:02d}:00" for h in range(0, 24, 3)] + ["2026-01-02T00:00"]
+        hourly = {"time": times}
+        for m in range(4):
+            tag = f"_member{m:02d}_ncep_gefs025" if m else "_ncep_gefs025"
+            hourly[f"precipitation{tag}"] = [0, 1, 1, 1, 1, 1, 1, 1, 1]
+            hourly[f"snowfall{tag}"] = [0, 0, 0, 0.35, 0.35, 0.7, 0.7, 0.7, 0.7]  # 早上雨轉雪,下午起全是雪
+            hourly[f"temperature_2m{tag}"] = [2, 2, 1, 1, 0, 0, -1, -1, -1]
+            hourly[f"cloud_cover{tag}"] = [90] * 9
+        rows = periods.period_forecast({"hourly": hourly}, 1)
+        self.assertEqual([r.form for r in rows], ["rain", "mixed", "snow", "snow"])
+        self.assertEqual([r.sky for r in rows][:3], ["有雨", "有雨或雪", "明顯降雪"])
+        self.assertAlmostEqual(rows[2].snow.p50, 1.4)
+
+    def three_hourly(self, temperature, snow_share, mm=1.0):
+        return {"A": {"precipitation": [[mm] * len(temperature)], "temperature_2m": [list(temperature)],
+                      "snowfall": [[s * mm * precip.CM_PER_MM for s in snow_share]]}}
+
+    def shares(self, systems):
+        return [round(cm / precip.CM_PER_MM, 2) for cm in systems["A"]["snowfall"][0]]
+
+    def test_mountain_colder_than_the_model_ground_gets_snow(self):
+        # 玉山:氣溫已換算到 3259 公尺,模式的格子卻還在暖的低處,零下 4 度仍說全是雨
+        systems = self.three_hourly([-4.0, -1.0, 1.0, 3.0], [0, 0, 0, 0])
+        precip.correct(systems, 3259.0)
+        self.assertEqual(self.shares(systems), [1.0, 1.0, 0.6, 0.0])
+
+    def test_mountain_correction_reaches_both_days_and_periods(self):
+        from weekcast import periods
+
+        times = [f"2026-01-01T{h:02d}:00" for h in range(0, 24, 3)] + ["2026-01-02T00:00"]
+        hourly = {"time": times}
+        for m in range(4):
+            tag = f"_member{m:02d}_ncep_gefs025" if m else "_ncep_gefs025"
+            hourly |= {f"precipitation{tag}": [1.0] * 9, f"snowfall{tag}": [0.0] * 9, f"temperature_2m{tag}": [-3.0] * 9, f"cloud_cover{tag}": [90] * 9}
+        for elevation, form in ((3259.0, "snow"), (20.0, "rain")):  # 平地零下 3 度、模式說不是雪:真的凍雨
+            raw = {"elevation": elevation, "hourly": hourly}
+            daily = simple_system([[-1.0]] * 4, [[8.0]] * 4) | {"snowfall_sum": [[0.0]] * 4}
+            ens = analysis.parse(make_raw(["2026-01-01"], {"ncep_gefs025": daily}))
+            periods.refine_daily(ens, raw)
+            self.assertEqual(analysis.daily_forecast(ens)[0].form, form)
+            self.assertEqual({row.form for row in periods.period_forecast(raw, 1)}, {form})
+
+    def test_snow_cut_off_at_freezing_is_restored(self):
+        # 札幌、奧斯陸:高於 0 度的雪被資料來源歸零;0 度以下的照用模式
+        systems = self.three_hourly([-2.0, 0.5, 1.5, 4.0], [0.9, 0, 0, 0])
+        precip.correct(systems, 21.0)
+        self.assertEqual(self.shares(systems), [0.9, 0.8, 0.4, 0.0])
+
+    def test_trustworthy_snowfall_is_left_alone(self):
+        # 平地、1 度時本來就有雪:模式的降雪量可用;平地零下的雨是真的凍雨
+        for temperature, share in (([-1.0, 1.0, 1.4], [1.0, 0.5, 0.0]), ([-3.0, -1.0], [0.0, 0.0])):
+            systems = self.three_hourly(temperature, share)
+            precip.correct(systems, 120.0)
+            self.assertEqual(self.shares(systems), share)
+        missing = {"A": {"precipitation": [[1.0]], "temperature_2m": [[-5.0]]}}
+        precip.correct(missing, 3000.0)  # 沒有降雪資料時不動
+        self.assertNotIn("snowfall", missing["A"])
+
+    def test_drizzle_far_below_freezing_counts_as_snow(self):
+        # GEFS 在零下 8 度還會說 0.5 mm 的降水不是雪;零下 3 度可能是真的凍雨,照用模式
+        systems = self.three_hourly([-8.0, -3.0], [0.0, 0.0], mm=0.5)
+        precip.correct(systems, 100.0)
+        self.assertEqual(self.shares(systems), [0.5, 0.0])  # 0.5 mm 的水全部是雪
+
+    def test_too_little_snow_to_matter_is_said_in_centimetres(self):
+        self.assertEqual(precip.say("沒有明顯降雨(不到 1 mm)", precip.SNOW), "沒有明顯降雪(不到 1 cm)")
+        self.assertEqual(precip.say("沒有明顯降雨(不到 1 mm)", precip.MIXED), "沒有明顯降水(不到 1 mm)")
+
+    def test_temperature_chart_always_shows_the_freezing_line(self):
+        for tmax in (-1.0, 3.0, 5.0):  # simple_system 的低溫比高溫低 6 度,所以都跨過 0 度
+            chart = self.site._box_chart(self.forecast(tmax, 0.0, 0.0))
+            ticks = [int(t) for t in re.findall(r'text-anchor="end">(-?\d+)°<', chart)]
+            self.assertIn(0, ticks)
+            self.assertTrue(min(ticks) < tmax - 6 and max(ticks) > tmax)
+
+    def test_plain_words_use_snow_and_centimetres(self):
+        day = self.forecast(-5.0, 6.0, 4.2)[0]
+        self.assertEqual(self.plain._weather(day, None, None), "會下雪(機率 100%),多半是會積起來的雪(約 4 公分);白天約 -5 度、清晨約 -11 度。")
+        self.assertEqual(self.plain._advice(day, None, None), ["出門穿防滑的鞋子", "整天在冰點以下,注意保暖和路面結冰"])
+        self.assertEqual(self.plain.week_summary([day]).headline, "未來一週幾乎天天都會下雪。")
+        self.assertEqual(self.plain.system_words("鋒面通過 → 水氣偏多、有雪", precip.SNOW, cold=True), "冷暖空氣的交界通過,有雪、之後轉冷,接著空氣潮濕,容易下雪")
+
+    def test_cold_dry_day_is_not_called_good_for_laundry(self):
+        cold, mild = self.forecast(-15.0, 0.0, 0.0)[0], self.forecast(22.0, 0.0, 0.0)[0]
+        for fc in (cold, mild):
+            fc.cloud = analysis.Spread(10, 20, 30)
+        self.assertNotIn("適合戶外活動和曬衣服", self.plain._advice(cold, None, None))
+        self.assertIn("適合戶外活動和曬衣服", self.plain._advice(mild, None, None))
+
+    def test_heavy_snow_is_a_hazard_of_its_own(self):
+        forecast = self.forecast(-5.0, 20 / 0.7, 20.0)
+        roles = [briefing.DayRole(fc.day, "low", "低壓接近") for fc in forecast]
+        hazards = {name: note for name, _, note in briefing.hazards(forecast, roles)}
+        self.assertIn("日降雪量達 15 cm 以上的機率:1/1(四) 100%", hazards["大雪"])
+        self.assertNotIn("大雨", hazards)
+        self.assertNotIn("颱風", hazards["強低壓"])  # 高緯度的低壓不該叫人去看颱風消息
+        self.assertTrue(any(line.startswith("大雪風險:日降雪量達 15 cm 以上") for line in report.highlights(forecast)))
+
+    def test_wording_tables_only_replace_whole_words(self):
+        self.assertEqual(precip.say("大氣不穩定,可能有雷雨", precip.SNOW), "大氣不穩定,可能有雷雨")
+        self.assertEqual(precip.say("terrain effects; rain is likely", precip.SNOW, lang="en"), "terrain effects; snow is likely")
+        self.assertEqual(precip.say("會下雨,雨勢可能不小", precip.MIXED), "會下雨或下雪,雨雪可能不小")
+        self.assertEqual(precip.say("有雨", precip.RAIN), "有雨")
+        self.assertEqual(precip.combine([("snow", 0.9), ("rain", 0.8)]), "mixed")
+        self.assertEqual(precip.combine([("snow", 0.9), ("rain", 0.0)]), "snow")  # 不會下的日子不算
+
+    def test_nothing_on_a_snowy_place_page_still_says_rain(self):
+        """把真實存檔降溫 30 度、降水全部當成雪:整個地點頁不能再出現雨滴或「下雨」。"""
+        import html as html_module
+
+        bundle = client.load_raw(FIXTURE)
+        chill = lambda series: [None if v is None else v - 30 for v in series]
+        for part, water, snow in ((bundle["surface"]["daily"], "precipitation_sum", "snowfall_sum"), (bundle["periods"]["hourly"], "precipitation", "snowfall")):
+            for key in list(part):
+                if key.startswith(water):
+                    part[key.replace(water, snow, 1)] = [None if v is None else v * precip.CM_PER_MM for v in part[key]]
+                elif key.startswith("temperature_2m"):
+                    part[key] = chill(part[key])
+        block, data = self.site.build_place("雪國", bundle["surface"], bundle["upper"], 7, bundle["periods"], [])
+        self.assertEqual({d["form"] for d in data["days"]}, {"snow"})
+        icons = set(re.findall(r'href="#i-([\w-]+)"', block))
+        self.assertTrue(icons & {"snow", "snow-maybe", "cloud-snow", "sun-snow", "heavy-snow"})
+        self.assertFalse(icons & {name for sky, name in self.site.ICON_FOR.items() if "雨" in sky})
+        # 說明文字(名詞解釋、怎麼看這些數字)本來就會講到雨,只檢查預報內容
+        body = re.sub(r"<details.*?</details>|<h2>其他分頁裡的名詞是什麼意思</h2>.*?</table>", "", block, flags=re.S)
+        text = html_module.unescape(re.sub(r"<[^>]*?(?:data-tip|aria-label|data-days)=\"([^\"]*)\"[^>]*>|<[^>]+>", lambda m: f" {m[1] or ''} ", body))
+        self.assertEqual([text[max(0, m.start() - 12):m.end() + 12] for m in re.finditer("(?<!雷)雨", text)], [])
+        self.assertIn("有雪", text)
+
+
+class NumberTest(unittest.TestCase):
+    """數字的寫法:沒有「-0」,負數的範圍看得懂。"""
+
+    def test_no_negative_zero(self):
+        from weekcast import fmt
+
+        self.assertEqual([fmt.num(v) for v in (-0.4, 0.4, -0.6, 12.5)], ["0", "0", "-1", "12"])
+        self.assertEqual([fmt.num(v, 1) for v in (-0.04, -0.06)], ["0.0", "-0.1"])
+        self.assertEqual([fmt.signed(v) for v in (-0.04, 0.04, 1.26, -1.2)], ["0.0", "0.0", "+1.3", "-1.2"])
+
+    def test_ranges_with_negative_numbers_are_readable(self):
+        from weekcast import fmt
+
+        self.assertEqual([fmt.span(*r) for r in ((14, 18), (-6, -4), (-1.2, 2.2), (-0.3, 3))], ["14–18", "-6~-4", "-1~2", "0–3"])
+        self.assertEqual(briefing._range([-5.2, -4.9], "°C"), "-5°C")
+
+    def test_page_near_freezing_has_no_negative_zero(self):
+        from weekcast import site
+
+        bundle = client.load_raw(FIXTURE)
+        for part in (bundle["surface"]["daily"], bundle["periods"]["hourly"]):
+            for key in part:
+                if key.startswith("temperature_2m"):
+                    part[key] = [None if v is None else v - 21.3 for v in part[key]]  # 高低溫剛好落在 0 度上下
+        block, _ = site.build_place("冰點", bundle["surface"], bundle["upper"], 7, bundle["periods"], [])
+        self.assertIn("0°", block)
+        self.assertEqual(re.findall(r"[^\d.]-0(?:\.0)?(?![\d.]).{0,6}", block), [])
 
 
 class I18nTest(unittest.TestCase):
@@ -2135,11 +2492,13 @@ class I18nTest(unittest.TestCase):
         from weekcast import i18n, i18n_text, plain, site
 
         fixed = {**i18n.EXACT, **i18n_text.FIXED}
-        chinese = [cell for row in plain.GLOSSARY + plain.HOW_TO_READ + site.GLOSSARY for cell in row if re.search("[\u4e00-\u9fff]", cell)]
+        rows = plain.GLOSSARY + plain.HOW_TO_READ + plain.HOW_TO_READ_SNOW + site.GLOSSARY
+        chinese = [cell for row in rows for cell in row if re.search("[\u4e00-\u9fff]", cell)]
         self.assertEqual([cell for cell in chinese if cell not in fixed], [])
-        self.assertEqual([p for p in plain.SYSTEMS.values() if p not in i18n_text.SAY], [])
-        advice = re.findall(r'out\.append\("([^"]+)"\)', inspect.getsource(plain._advice))
-        self.assertGreater(len(advice), 10)
+        say = precip.expand(i18n_text.SAY)  # 下雪、變冷的說法由下雨的說法換出來
+        self.assertEqual([p for p in plain.SYSTEMS.values() if p not in say], [])
+        advice = re.findall('"([^"]*[\u4e00-\u9fff][^"]*)"', inspect.getsource(plain._advice))
+        self.assertGreater(len(advice), 18)
         self.assertEqual([a for a in advice if a not in i18n_text.ADVICE], [])
 
     def test_every_day_role_name_has_plain_words_and_translations(self):
@@ -2165,9 +2524,10 @@ class I18nTest(unittest.TestCase):
     def test_all_synoptic_systems_have_en_and_ja_translations(self):
         from weekcast import i18n, plain
 
+        systems = precip.expand(i18n.SYSTEMS)
         for key in plain.SYSTEMS:
-            self.assertIn(key, i18n.SYSTEMS, f"缺少系統翻譯: {key}")
-            en, ja = i18n.SYSTEMS[key]
+            self.assertIn(key, systems, f"缺少系統翻譯: {key}")
+            en, ja = systems[key]
             self.assertTrue(en and ja)
 
 
@@ -2203,8 +2563,6 @@ fs.writeFileSync(input, JSON.stringify(out));
     }
 
     def test_generated_text_is_fully_translated(self):
-        import shutil
-        import subprocess
 
         from tests import i18n_scenarios
         from weekcast import i18n, site
