@@ -2592,17 +2592,44 @@ class NumberTest(unittest.TestCase):
         self.assertEqual([fmt.span(*r) for r in ((14, 18), (-6, -4), (-1.2, 2.2), (-0.3, 3))], ["14–18", "-6~-4", "-1~2", "0–3"])
         self.assertEqual(briefing._range([-5.2, -4.9], "°C"), "-5°C")
 
-    def test_page_near_freezing_has_no_negative_zero(self):
+    def test_just_below_freezing_is_written_as_zero_everywhere(self):
+        """氣溫只比 0 度低一點點時,網頁、總覽和文字報表的每個地方都寫「0」,不寫「-0」。"""
         from weekcast import site
 
-        bundle = client.load_raw(FIXTURE)
-        for part in (bundle["surface"]["daily"], bundle["periods"]["hourly"]):
-            for key in part:
-                if key.startswith("temperature_2m"):
-                    part[key] = [None if v is None else v - 21.3 for v in part[key]]  # 高低溫剛好落在 0 度上下
-        block, _ = site.build_place("冰點", bundle["surface"], bundle["upper"], 7, bundle["periods"], [])
-        self.assertIn("0°", block)
-        self.assertEqual(re.findall(r"[^\d.]-0(?:\.0)?(?![\d.]).{0,6}", block), [])
+        member = lambda key: int((re.findall(r"member(\d+)", key) or [0])[0])
+        cases = {
+            "整週都一樣": lambda key, day: -0.03,
+            "隔天差 5 度": lambda key, day: -0.03 - 5 * (day % 2),
+            "模式分成兩派": lambda key, day: -0.03 + ("ecmwf" in key) * (8 if day % 2 else -8),  # 0 度輪流是較暖和較冷的一派
+            "成員平均散開": lambda key, day: -0.03 - max(0, member(key) % 10 - 1),
+        }
+        now = datetime(2026, 11, 12, 9, tzinfo=timezone.utc)
+        value = lambda tmax: {"tmax": tmax, "tmin": -0.06, "pop": 0.6}
+        runs = [  # 校驗:11/11 報 -0.06、實際 -0.03,誤差也是 -0.03;預報趨勢:11/14 的高溫 4 → 2 → 0
+            {"at": "2026-11-10T01:00:00+00:00", "days": {"2026-11-10": value(-0.06), "2026-11-11": value(-0.06), "2026-11-14": value(4)}},
+            {"at": "2026-11-11T01:00:00+00:00", "days": {"2026-11-11": value(-0.06), "2026-11-14": value(2)}},
+        ]
+        observed = {"daily": {"time": ["2026-11-10", "2026-11-11"], "temperature_2m_max": [-0.03, -0.03],
+                              "temperature_2m_min": [-0.03, -0.03], "precipitation_sum": [0.0, 3.0]}}
+        for name, temperature in cases.items():
+            bundle = client.load_raw(FIXTURE)
+            for part in (bundle["surface"]["daily"], bundle["surface"]["hourly"], bundle["periods"]["hourly"], bundle["upper"]["profile"]["hourly"]):
+                days = [int(stamp[8:10]) for stamp in part["time"]]
+                for key in part:
+                    if key.startswith("temperature"):
+                        part[key] = [None if v is None else temperature(key, day) for v, day in zip(part[key], days)]
+                    elif name == "模式分成兩派" and key.startswith("precipitation"):  # 都不下雨,替代情境才會拿氣溫來比
+                        part[key] = [None if v is None else 0.0 for v in part[key]]
+            block, data = site.build_place("冰點", bundle["surface"], bundle["upper"], 7, bundle["periods"], runs, now, observed)
+            page = site.build_page([("冰點", block, 25.0, 121.5)], now, [], {"冰點": data})
+            with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()) as printed:
+                path = Path(folder) / "raw.json"
+                path.write_text(json.dumps(bundle), encoding="utf-8")
+                self.assertEqual(main(["台北", "--from-file", str(path), "--no-history"]), 0)
+            for where, text in (("網頁", re.sub(r"(?s)<(style|script)\b.*?</\1>", "", page)), ("文字報表", printed.getvalue())):
+                with self.subTest(name, where=where):
+                    self.assertRegex(text, r"(?<![\d.])0(?:°| 度|\))")  # 例如「0°」「0 度」「-3 (-8~0)」
+                    self.assertEqual(re.findall(r"[^\d.]-0(?:\.0)?(?![\d.]).{0,6}", text), [])
 
 
 class WordingAgreesWithRainChanceTest(unittest.TestCase):
