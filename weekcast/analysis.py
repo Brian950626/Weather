@@ -15,6 +15,8 @@ import re
 from dataclasses import dataclass, field
 from datetime import date
 
+from . import precip as pt
+from .fmt import span
 from .systems import BY_SUFFIX, DAILY_VARS, HOURLY_VARS
 
 _MEMBER = re.compile(r"_member(\d+)$")
@@ -23,6 +25,9 @@ _SINGLE = "系集"
 RAIN_MM = 1.0  # 算作「有雨」的日雨量門檻
 MODERATE_MM = 10.0
 HEAVY_MM = 50.0
+# 雪的門檻用積雪的公分數:5 公分走路開車就會受影響,15 公分以上算大雪
+SNOW_MODERATE_CM = 5.0
+SNOW_HEAVY_CM = 15.0
 
 
 # --------------------------------------------------------------------------- #
@@ -226,6 +231,10 @@ class DayForecast:
     confidence_label: str = ""
     sky: str = ""
     scenario: Scenario | None = None
+    form: str = pt.RAIN  # 降水形態:rain、mixed(雨或雪)、snow
+    snow: Spread | None = None  # 日降雪量,cm
+    snow_share: float | None = None  # 有降水的成員裡,雪平均佔降水的比例
+    pop_heavy_snow: float = 0.0  # 日降雪量 ≥ 15 cm 的機率
 
     @property
     def weekday(self) -> str:
@@ -235,6 +244,11 @@ class DayForecast:
     def tmax_gap(self) -> float:
         values = list(self.system_tmax.values())
         return max(values) - min(values) if len(values) > 1 else 0.0
+
+    @property
+    def windy(self) -> bool:
+        """風大到要提醒:陣風偏強時達 60 km/h,或平均風速達 40 km/h。摘要、注意事項與白話總結都用這個門檻。"""
+        return bool((self.gust and self.gust.p90 >= 60) or (self.wind and self.wind.p50 >= 40))
 
     @property
     def pop_gap(self) -> float:
@@ -271,13 +285,13 @@ def confidence_reasons(fc: "DayForecast") -> list[str]:
     """信心度的理由:哪幾個扣分項起了作用。對應報告「各時段信心度」表的理由欄。"""
     out = []
     if fc.tmax.width > 3:
-        out.append(f"成員的高溫分散({fc.tmax.p10:.0f}–{fc.tmax.p90:.0f}°C)")
+        out.append(f"成員的高溫分散({span(fc.tmax.p10, fc.tmax.p90)}°C)")
     if fc.tmax_gap >= 2:
         out.append(f"各模式高溫相差 {fc.tmax_gap:.0f}°C")
     if fc.pop_gap >= 0.4:
-        out.append(f"各模式降雨機率相差 {fc.pop_gap * 100:.0f} 個百分點")
+        out.append(pt.say(f"各模式降雨機率相差 {fc.pop_gap * 100:.0f} 個百分點", fc.form))
     if 0.3 <= fc.pop <= 0.7:
-        out.append(f"下不下雨不明確(降雨機率 {fc.pop:.0%})")
+        out.append(pt.say(f"下不下雨不明確(降雨機率 {fc.pop:.0%})", fc.form))
     if fc.lead >= 5:
         out.append("預報時效較遠")
     if not out:
@@ -285,18 +299,25 @@ def confidence_reasons(fc: "DayForecast") -> list[str]:
     return out
 
 
-def describe_sky(pop: float, precip: Spread, cloud: Spread | None) -> str:
+# 有降水時的天氣用語,由大到小;最後兩個是降雨機率 20–40% 的日子(雲多、雲少)
+SKY = {
+    pt.RAIN: ("大雨", "明顯降雨", "有雨", "可能有雨", "多雲偶雨", "晴偶陣雨"),
+    pt.MIXED: ("明顯雨雪", "明顯雨雪", "有雨或雪", "可能有雨或雪", "偶有雨或雪", "偶有雨或雪"),
+    pt.SNOW: ("大雪", "明顯降雪", "有雪", "可能有雪", "多雲偶雪", "晴偶陣雪"),
+}
+
+
+def describe_sky(pop: float, precip: Spread, cloud: Spread | None, form: str = pt.RAIN, snow: Spread | None = None) -> str:
+    """天氣用語。precip 是日雨量(mm);下雪的日子大小看 snow(日降雪量,cm)。"""
+    heavy, moderate, sure, maybe, cloudy, sunny = SKY[form]
     if pop >= 0.7:
-        if precip.p50 >= HEAVY_MM:
-            return "大雨"
-        if precip.p50 >= MODERATE_MM:
-            return "明顯降雨"
-        return "有雨"
+        amount, big, some = (snow.p50, SNOW_HEAVY_CM, SNOW_MODERATE_CM) if form == pt.SNOW and snow else (precip.p50, HEAVY_MM, MODERATE_MM)
+        return heavy if amount >= big else moderate if amount >= some else sure
     if pop >= 0.4:
-        return "可能有雨"
+        return maybe
     cover = cloud.p50 if cloud else 60.0
     if pop >= 0.2:
-        return "多雲偶雨" if cover >= 50 else "晴偶陣雨"
+        return cloudy if cover >= 50 else sunny
     if cover >= 85:
         return "陰"
     if cover >= 55:
@@ -348,6 +369,7 @@ def daily_forecast(ens: Ensemble, days: int | None = None) -> list[DayForecast]:
         tmax_pairs, tmax_sys = pool(ens, "daily", "temperature_2m_max", i, tmax_offsets)
         tmin_pairs, _ = pool(ens, "daily", "temperature_2m_min", i, tmin_offsets)
         rain_pairs, rain_sys = pool(ens, "daily", "precipitation_sum", i)
+        snow_pairs, snow_sys = pool(ens, "daily", "snowfall_sum", i)
         if not tmax_pairs or not tmin_pairs or not rain_pairs:
             continue  # 超出所有模式的預報範圍
         pop = wfraction(rain_pairs, lambda v: v >= RAIN_MM)
@@ -370,7 +392,11 @@ def daily_forecast(ens: Ensemble, days: int | None = None) -> list[DayForecast]:
         )
         fc.confidence = score_confidence(fc.lead, fc.tmax.width, fc.tmax_gap, fc.pop, fc.pop_gap)
         fc.confidence_label = confidence_label(fc.confidence)
-        fc.sky = describe_sky(fc.pop, fc.precip, fc.cloud)
+        fc.snow = Spread.of(snow_pairs)
+        fc.snow_share = pt.share(rain_sys, snow_sys, RAIN_MM)
+        fc.form = pt.classify(fc.snow_share, fc.tmax.p50)
+        fc.pop_heavy_snow = wfraction(snow_pairs, lambda v: v >= SNOW_HEAVY_CM) if snow_pairs else 0.0
+        fc.sky = describe_sky(fc.pop, fc.precip, fc.cloud, fc.form, fc.snow)
         fc.scenario = find_scenario(tmax_pairs)
         out.append(fc)
     return out

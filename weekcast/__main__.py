@@ -72,6 +72,11 @@ def main(argv: list[str] | None = None) -> int:
         print(f"無法取得預報:{err}", file=sys.stderr)
         return 1
 
+    if period_raw:
+        try:
+            periods.refine_daily(ens, period_raw)
+        except (KeyError, IndexError, TypeError, ValueError):
+            pass  # 格式不符時,下面算時段預報會印出訊息
     forecast = analysis.daily_forecast(ens, args.days)
     if not forecast:
         print("資料中沒有可用的預報日", file=sys.stderr)

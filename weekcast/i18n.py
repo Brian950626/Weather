@@ -20,6 +20,7 @@ from pathlib import Path
 from . import cities
 from . import i18n_grammar as grammar
 from . import i18n_text as text
+from . import precip as pt
 
 LANG_HTML = (
     '<div id="lang" role="group" aria-label="語言 / Language / 言語">'
@@ -36,7 +37,14 @@ LANG_CSS = """
 #lang button{font:inherit;font-size:12.5px;padding:2px 9px;border:0;background:transparent;color:var(--ink2);cursor:pointer;line-height:1.6}
 #lang button[aria-pressed=true]{background:var(--ink);color:var(--sheet);font-weight:600}
 #langnote{margin:0 0 12px;padding:6px 12px;border-left:3px solid var(--cold);background:var(--sheet);border-radius:4px;font-size:13px;max-width:none}
-html:not([lang="zh-Hant"]) .pcol em{width:auto;font-size:9.5px}
+/* 時間軸的欄位窄時,「今天、明天」放到日期下一行;英文的字比較長,一律這樣排 */
+@media (min-width:761px) and (max-width:900px),(max-width:359px){.d>b .rel{display:block;width:max-content;margin:1px var(--rel,auto) 0}}
+html[lang="en"] .d>b .rel{display:block;width:max-content;margin:1px var(--rel,auto) 0}@media (max-width:760px){.d{--rel:0}}
+@media (min-width:761px){html:not([lang="zh-Hant"]) .pcol em{width:auto;font-size:9.5px}
+/* 英文的天氣用語長,寬螢幕的總覽表可以換行,一週七天才放得進同一個畫面;手機本來就要左右滑,維持一行 */
+html[lang="en"] .glance .sk{white-space:normal}}
+@media (min-width:1101px){html[lang="en"] table.days :is(td:nth-child(4),td:nth-child(5)){white-space:normal}}
+.glance .sk,.glance small{text-wrap:balance}
 @media (max-width:760px){.brand{order:-2}#lang{order:-1;margin-left:auto;align-self:center}}
 """
 
@@ -181,6 +189,16 @@ EXACT: dict[str, list[str]] = {
     "有雨": ["Rain", "雨"],
     "明顯降雨": ["Moderate Rain", "本降りの雨"],
     "大雨": ["Heavy Rain", "大雨"],
+    "晴偶陣雪": ["Isolated Snow Showers", "晴れ一時雪"],
+    "多雲偶雪": ["Scattered Snow Showers", "曇り一時雪"],
+    "可能有雪": ["Chance of Snow", "雪の可能性"],
+    "有雪": ["Snow", "雪"],
+    "明顯降雪": ["Moderate Snow", "本降りの雪"],
+    "大雪": ["Heavy Snow", "大雪"],
+    "偶有雨或雪": ["Occasional Rain or Snow", "一時雨か雪"],
+    "可能有雨或雪": ["Chance of Rain or Snow", "雨か雪の可能性"],
+    "有雨或雪": ["Rain or Snow", "雨か雪"],
+    "明顯雨雪": ["Steady Rain or Snow", "本降りの雨か雪"],
     # 危害類型
     "強風": ["Strong Wind", "強風"],
     "降溫": ["Cooling", "冷え込み"],
@@ -306,16 +324,24 @@ def bundle(lang: str) -> dict:
     templates = {
         k: (v[i] if isinstance(v, list) else pick(v)) for k, v in text.TEMPLATES.items()
     }
+    # 同一個樣板在下雪、雨或雪的日子的說法:名稱後面加 ~s、~m,瀏覽器依中文原句寫的是雪還是雨來挑
+    for k, v in list(templates.items()):
+        if isinstance(v, str):
+            for mark, form in (("~s", pt.SNOW), ("~m", pt.MIXED)):
+                if pt.say(v, form, lang=lang) != v:
+                    templates[k + mark] = pt.say(v, form, lang=lang)
+    fixed = {**text.FIXED, **EXACT}
+    varies = {zh: v for zh, v in fixed.items() if zh.startswith(text.VARIES)}
     return {
-        "fx": {**pick(places()), **pick(text.FIXED), **pick(text.MESSAGES), **pick(EXACT)},
-        "sys": pick(SYSTEMS),
-        "say": pick(text.SAY),
-        "adv": pick(text.ADVICE),
+        "fx": {**pick(places()), **pick(pt.expand(varies)), **pick(text.MESSAGES), **pick(fixed)},
+        "sys": pick(pt.expand(SYSTEMS)),
+        "say": pick(pt.expand(text.SAY)),
+        "adv": pick(pt.expand(text.ADVICE)),
         "t": templates,
         "wk": text.WEEKDAYS[lang],
         "ph": [[zh, v[i]] for zh, *v in text.PHRASES],
         "note": text.NOTE[lang],
-        **grammar.bundle(lang, list(SYSTEMS)),
+        **grammar.bundle(lang, list(pt.expand(SYSTEMS))),
     }
 
 
@@ -356,7 +382,10 @@ const DT=/(\d{1,2}\/\d{1,2})\(([一二三四五六日])\)/g;
 const D=s=>s.replace(DT,(_,d,w)=>F('date',d,L.wk[WZ.indexOf(w)]));
 const DL=s=>D(s).replace(/、/g,L.t.sep).replace(/\)–/g,')'+L.t.to);
 const names=s=>s.split('、').map(x=>X(x)||x).join(L.t.sep);
-const DIR='東北|東南|西北|西南|北|東|南|西',CF='中高|中低|高|中|低',DAY='\\d{1,2}\\/\\d{1,2}\\([一二三四五六日]\\)',N='-?[\\d.]+';
+const rg=s=>s.replace('~',L.t.til).replace('–',L.t.to);
+// 降水的說法有三種:雨、雪、雨或雪(降水)。w 是原句裡的那個詞,決定用哪一版樣板
+const W=(w,k,...a)=>{const v=k+(/水|或|雨雪/.test(w)?'~m':/雪/.test(w)?'~s':'');return F(L.t[v]?v:k,...a)};
+const DIR='東北|東南|西北|西南|北|東|南|西',CF='中高|中低|高|中|低',DAY='\\d{1,2}\\/\\d{1,2}\\([一二三四五六日]\\)',N='-?[\\d.]+',WET='降雨|降雪|降水',AMT='雨量|降雪量|降水量',HAS='有雨或雪|有雨|有雪';
 const R=(s,f)=>[new RegExp('^'+s+'$'),f];
 // 天氣系統:整串都認得才翻(「東北季風減弱、回暖」本身含頓號,要先試兩段合起來)
 function sys(t){const out=[];
@@ -382,16 +411,16 @@ function seq(s,rules,seps){let out='',rest=s;
 const S=(s,f)=>[new RegExp('^'+s),f];
 const MODEL=[
  S('(\\S+?) (偏乾|偏濕),其餘模式一致;採多數意見,但降低信心',m=>F(m[2]==='偏乾'?'mdry':'mwet',names(m[1]))),
- S('分成兩派\\((\\S+?) 有雨,(\\S+?) 少雨\\),還沒有定論',m=>F('msplit',names(m[1]),names(m[2]))),
- S('都偏向(有雨|少雨),但機率差距大',m=>L.t[m[1]==='有雨'?'mleanwet':'mleandry']),
+ S('分成兩派\\((\\S+?) ('+HAS+'),(\\S+?) 少[雨雪]+\\),還沒有定論',m=>W(m[2],'msplit',names(m[1]),names(m[3]))),
+ S('都偏向([有少])(雨或雪|雨雪|雨|雪),但機率差距大',m=>W(m[2],m[1]==='有'?'mleanwet':'mleandry')),
  S('高溫 (\\S+) 最高、(\\S+) 最低,相差 (\\d+)°C',m=>F('mtemp',m[1],m[2],m[3])),
  S('各模式一致',()=>L.t.magree),S('只有一套模式,無法比較',()=>L.t.mone)];
 const REASON=[
  S('('+DAY+'):',m=>D(m[1])+L.t.colon),
- S('成員的高溫分散\\((-?\\d+)–(-?\\d+)°C\\)',m=>F('rspread',m[1],m[2])),
+ S('成員的高溫分散\\(([^)]+)°C\\)',m=>F('rspread',rg(m[1]))),
  S('各模式高溫相差 (\\d+)°C',m=>F('rtgap',m[1])),
- S('各模式降雨機率相差 (\\d+) 個百分點',m=>F('rpgap',m[1])),
- S('下不下雨不明確\\(降雨機率 (\\d+)%\\)',m=>F('rpop',m[1])),
+ S('各模式('+WET+')機率相差 (\\d+) 個百分點',m=>W(m[1],'rpgap',m[2])),
+ S('下不下([雨雪]+)不明確\\((?:'+WET+')機率 (\\d+)%\\)',m=>W(m[1],'rpop',m[2])),
  S('預報時效較遠',()=>L.t.rfar),S('成員集中、各模式一致',()=>L.t.rtight2),S('成員集中',()=>L.t.rtight)];
 const COLUMN=[S('可降水量 (\\d+) mm',m=>F('pwat',m[1])),S('K 指數 (-?\\d+)',m=>F('kidx',m[1])),S('CAPE (\\d+) J/kg',m=>F('cape',m[1]))];
 function reasons(t){const o=seq(t,REASON,[[/^;/,()=>L.t.nsep],[/^、/,()=>L.t.sep],[/^/,'']]);
@@ -404,17 +433,16 @@ const LEDE=[
   if(!it.length||it.map(x=>x[0]).join('、')!==m[1]||!it.every(x=>X(x[2])))return null;
   return F('watch',it.map(x=>F('watchitem',DL(x[1]),lang==='en'?X(x[2]).toLowerCase():X(x[2]))).join(L.t.sep))}),
  S('最沒把握的是 ('+DAY+')。',m=>F('weakest',D(m[1])))];
-const HL={'降雨機率高':'hlwet','可能有雨':'hlmaybe','大致無雨':'hldry'};
 const dates=s=>!HAN.test(s.replace(DT,'').replace(/、/g,''));
 function area(a){return L.t.area[a]||X(a)||null}
 function island(t){if(!t.endsWith('。'))return null;const out=[];
  for(const p of t.slice(0,-1).split('。')){let m,o=null;
-  if((m=p.match(/^(.+?) 各地都有雨\((.+)\)$/))){const s=sys(m[2]);if(s)o=F('allwet',DL(m[1]),s)}
-  else if((m=p.match(/^(其餘幾天)?只有部分地區有雨:(.+?)(?:;(.+)大致穩定)?$/))){
-   const parts=m[2].split(',').map(x=>{const k=x.match(/^(\S+) (.+)$/),a=k&&area(k[1]);return a?F('areaw',a,DL(k[2])):null});
-   const dry=m[3]?m[3].split('、').map(area):[];
+  if((m=p.match(/^(.+?) 各地都(有雨或雪|有雨|有雪)\((.+)\)$/))){const s=sys(m[3]);if(s)o=W(m[2],'allwet',DL(m[1]),s)}
+  else if((m=p.match(/^(其餘幾天)?只有部分地區(有雨或雪|有雨|有雪):(.+?)(?:;(.+)大致穩定)?$/))){
+   const parts=m[3].split(',').map(x=>{const k=x.match(/^(\S+) (.+)$/),a=k&&area(k[1]);return a?F('areaw',a,DL(k[2])):null});
+   const dry=m[4]?m[4].split('、').map(area):[];
    if(!parts.includes(null)&&!dry.includes(null)){const x=parts.join(L.t.semi);
-    o=(m[1]?F('restwet',x):cap(F('somewet',x)))+(m[3]?F('drystill',dry.join(L.t.sep)):'')}}
+    o=(m[1]?W(m[2],'restwet',x):cap(W(m[2],'somewet',x)))+(m[4]?F('drystill',dry.join(L.t.sep)):'')}}
   else if((m=p.match(/^(.+?) 各地穩定$/)))o=F('alldry',DL(m[1]));
   if(o==null)return null;out.push(o)}
  return out.join(lang==='en'?'. ':'。')+L.t.end}
@@ -437,33 +465,35 @@ const RULES=[
  R('(.+) 這次沒有加入比較:(.*)',m=>F('cmpmiss',names(m[1]),X(m[2])||m[2])),
  R('無法加入比較:(.*)',m=>F('cmpfail',X(m[1])||m[1])),
  R('這次沒能更新:(.+)。',m=>F('notupd',names(m[1]))),
- R('(?:全天降雨|降雨機率|降雨)\\s*(\\d+%)',m=>F('pop',m[1])),
+ R('(?:全天)?('+WET+')(?:機率)?\\s*(\\d+%)',m=>W(m[1],'pop',m[2])),
+ R('(\\d+ / \\d+)\\(雪 (\\d+ / \\d+) cm\\)',m=>F('amtsnow',...m.slice(1).map(a=>a.replace(/ /g,'\u00a0')))),
  R('信心度('+CF+')',m=>F('confis',X(m[1]))),
  R('(\\d+)\\(陣風\\s*(\\d+)\\)',m=>F('gust',m[1],m[2])),
  R('('+CF+')\\((\\d+)\\)',m=>F('confn',X(m[1]),m[2])),
  R('('+CF+')\\((\\d+)% 的成員\\)',m=>F('share',X(m[1]),m[2])),
- R('多半沒雨,多則 ([\\d.]+) mm',m=>F('dry',m[1])),
- R('約 ([\\d.]+) mm,多則 ([\\d.]+)',m=>F('about',m[1],m[2])),
+ R('多半沒[雨雪]+,多則 ([\\d.]+ [cm]m)',m=>F('dry',m[1])),
+ R('約 ([\\d.]+ [cm]m),多則 ([\\d.]+)',m=>F('about',m[1],m[2])),
  R('([AB])\\(主要\\)',m=>F('main',m[1])),
- R('有雨,雨量約 (\\d+)–(\\d+) mm',m=>F('wetsc',m[1],m[2])),
+ R('('+HAS+'),(?:'+AMT+')約 (\\S+ [cm]m)',m=>F(m[1]==='有雪'?'snowsc':'wetsc',X(m[1]),rg(m[2]))),
  R('高溫只有約 (-?\\d+)°C',m=>F('cool',m[1])),
  R('高溫約 (-?\\d+)°C',m=>F('warm',m[1])),
  R('(.+?) 的預報正確',m=>F('right',names(m[1]))),
  R('(.+)。',m=>{const o=seq(m[1],MODEL,[[/^;/,()=>L.t.nsep]]);return o&&cap(o)+L.t.end}),
- R('(.+?),高溫 (\\S+?)(?:°C)?、低溫 (\\S+?)(?:°C)?,降雨機率 (\\S+?)%?。',m=>{
+ R('(.+?),高溫 (\\S+?)(?:°C)?、低溫 (\\S+?)(?:°C)?,('+WET+')機率 (\\S+?)%?。',m=>{
   const w=m[1].split(/轉|、/);if(!w.every(X))return null;
-  return F('stage',w.map(X).join(m[1].includes('轉')?L.t.turn:L.t.sep),m[2],m[3],m[4])}),
+  return W(m[4],'stage',w.map(X).join(m[1].includes('轉')?L.t.turn:L.t.sep),rg(m[2]),rg(m[3]),rg(m[5]))}),
  R('((?:\\S+ \\d+ 個成員、?)+)。每套系集的總權重相同.*',m=>F('mcount',m[1].split('、').map(x=>{const k=x.match(/^(\S+) (\d+)/);return F('members',k[1],k[2])}).join(L.t.sep))),
- R('模式格點海拔 (\\d+) m。和實際地點的海拔差越多,氣溫的誤差越大。',m=>F('elev',m[1])),
+ R('氣溫已換算到這個地點的海拔 (-?\\d+) m。附近高低落差大時,山上和山下會差好幾度。',m=>F('elev',m[1])),
  R('預報取自最接近的模式格點\\((\\S+ \\S+?),格點間距約 25 公里,所以相鄰鄉鎮的結果會很接近\\),綜合 (\\d+) 個系集成員\\(同一批模式算了 \\d+ 次\\)的結果。',m=>F('grid',m[1],m[2])),
  R('(.+) 的日平均,系集中位數。',m=>F('dayavg',D(m[1]))),
  R('(這一週.+)',m=>{const o=seq(m[1],LEDE,[[/^/,'']]);return o&&o.trim()}),
- R('氣溫:白天高溫 (-?\\d+)–(-?\\d+)°C,最暖 ('+DAY+')、最涼 ('+DAY+');最低溫出現在 ('+DAY+') 約 (-?\\d+)°C。',m=>F('hlt',m[1],m[2],D(m[3]),D(m[4]),D(m[5]),m[6])),
+ R('氣溫:白天高溫 (\\S+)°C,最暖 ('+DAY+')、最([涼冷]) ('+DAY+');最低溫出現在 ('+DAY+') 約 (-?\\d+)°C。',m=>F(m[3]==='冷'?'hltc':'hlt',rg(m[1]),D(m[2]),D(m[4]),D(m[5]),m[6])),
  R('明顯變化:(.+)\\(與前一天相比\\)。',m=>{const p=m[1].split('、').map(x=>{const k=x.match(new RegExp('^('+DAY+') (降|升) (\\d+)°C$'));return k?F(k[2]==='降'?'hldown':'hlup',D(k[1]),k[3]):null});
   return p.includes(null)?null:F('hlswing',p.join(L.t.sep))}),
- R('降雨:(.+)。',m=>{const p=m[1].split(';').map(x=>{const k=x.match(/^(.+) (降雨機率高|可能有雨|大致無雨)$/);return k&&dates(k[1])?F(HL[k[2]],DL(k[1])):null});
-  return p.includes(null)?null:F('hlrain',p.join(L.t.semi))}),
- R('大雨風險:日雨量達 50 mm 以上的機率 (.+)。',m=>dates(m[1].replace(/\(\d+%\)/g,''))?F('hlheavy',DL(m[1])):null),
+ R('('+WET+'):(.+)。',m=>{const p=m[2].split(';').map(x=>{const k=x.match(/^(.+) (降.機率高|可能有[雨雪或]+|大致無[雨雪]+)$/);
+   return k&&dates(k[1])?W(m[1],{降:'hlwet',可:'hlmaybe',大:'hldry'}[k[2][0]],DL(k[1])):null});
+  return p.includes(null)?null:W(m[1],'hlrain',p.join(L.t.semi))}),
+ R('(大雨或大雪|大雨|大雪)風險:日(?:'+AMT+')達 (?:50 mm|15 cm) 以上的機率 (.+)。',m=>dates(m[2].replace(/\(\d+%\)/g,''))?W(m[1],m[1]==='大雪'?'hlsnow':'hlheavy',DL(m[2])):null),
  R('強風:(.+) 風勢較大。',m=>dates(m[1])?F('hlwind',DL(m[1])):null),
  // 綜觀分析的表格與現況
  R('('+DIR+') (\\d+)',m=>L.t.dir[m[1]]+' '+m[2]),
@@ -488,18 +518,18 @@ const RULES=[
  R('((?:可降水量|K 指數|CAPE).*)',m=>seq(m[1],COLUMN,[[/^、/,()=>L.t.sep]])),
  // 滑鼠移上去的說明(一行一行翻)
  R('('+DAY+') (凌晨|上午|下午|晚上)',m=>D(m[1])+' '+L.t.part[m[2]]),
- R('降雨機率 (\\d+)%\\((\\d+) 小時內下到 ([\\d.]+) mm 以上\\)',m=>F('tpop6',m[1],m[2],m[3])),
- R('下到 (\\d+) mm 以上\\(要撐傘\\)(\\d+)%、(\\d+) mm 以上\\(雨勢明顯\\)(\\d+)%',m=>F('theavy',m[1],m[2],m[3],m[4])),
- R('雨量中位數 ([\\d.]+) mm,偏多時 ([\\d.]+) mm',m=>F('tamt',m[1],m[2])),
- R('氣溫 ('+N+')°C\\(範圍 ('+N+')–('+N+')\\)',m=>F('ttemp',m[1],m[2],m[3])),
- R('高溫 ('+N+')°C\\(10–90% 範圍 ('+N+')–('+N+')\\)',m=>F('thi',m[1],m[2],m[3])),
- R('低溫 ('+N+')°C\\(範圍 ('+N+')–('+N+')\\)',m=>F('tlo',m[1],m[2],m[3])),
- R('降雨機率 (\\d+)%,雨量中位數 ([\\d.]+) mm、偏多時 ([\\d.]+) mm',m=>F('tpopamt',m[1],m[2],m[3])),
- R('(高溫|低溫):中位數 ('+N+')°C,一半成員在 ('+N+')–('+N+'),八成在 ('+N+')–('+N+')',m=>F('tdist',L.t[m[1]==='高溫'?'hi':'lo'],m[2],m[3],m[4],m[5],m[6])),
- R('降雨機率 (\\d+)%\\(日雨量達 1 mm 的成員比例\\)',m=>F('tpop1',m[1])),
- R('雨量中位數 ([\\d.]+) mm,一半成員在 ([\\d.]+)–([\\d.]+),偏多時 ([\\d.]+)',m=>F('tamtd',m[1],m[2],m[3],m[4])),
+ R('('+WET+')機率 (\\d+)%\\((\\d+) 小時內(?:下到|降水) ([\\d.]+) mm 以上\\)',m=>W(m[1],'tpop6',m[2],m[3],m[4])),
+ R('下到 (\\d+) mm 以上\\(要撐傘\\)(\\d+)%、(\\d+) mm 以上\\((雨勢|雨雪)明顯\\)(\\d+)%',m=>W(m[4],'theavy',m[1],m[2],m[3],m[5])),
+ R('('+AMT+')中位數 ([\\d.]+ [cm]m),偏多時 ([\\d.]+ [cm]m)',m=>F('tamt',L.t.amt[m[1]],m[2],m[3])),
+ R('氣溫 ('+N+')°C\\(範圍 ([^)]+)\\)',m=>F('ttemp',m[1],rg(m[2]))),
+ R('高溫 ('+N+')°C\\(10–90% 範圍 ([^)]+)\\)',m=>F('thi',m[1],rg(m[2]))),
+ R('低溫 ('+N+')°C\\(範圍 ([^)]+)\\)',m=>F('tlo',m[1],rg(m[2]))),
+ R('('+WET+')機率 (\\d+)%,('+AMT+')中位數 ([\\d.]+ [cm]m)、偏多時 ([\\d.]+ [cm]m)',m=>W(m[1],'tpopamt',m[2],L.t.amt[m[3]],m[4],m[5])),
+ R('(高溫|低溫):中位數 ('+N+')°C,一半成員在 ([^,]+),八成在 (\\S+)',m=>F('tdist',L.t[m[1]==='高溫'?'hi':'lo'],m[2],rg(m[3]),rg(m[4]))),
+ R('('+WET+')機率 (\\d+)%\\(日(?:'+AMT+')達 1 mm 的成員比例\\)',m=>W(m[1],'tpop1',m[2])),
+ R('('+AMT+')中位數 ([\\d.]+) mm,一半成員在 ([\\d.]+)–([\\d.]+),偏多時 ([\\d.]+)',m=>F('tamtd',L.t.amt[m[1]],m[2],m[3],m[4],m[5])),
  R('(\\S+?),高溫 (-?\\d+)°C、低溫 (-?\\d+)°C',m=>X(m[1])?F('tsky',X(m[1]),m[2],m[3]):null),
- R('降雨機率 (\\d+)%,信心度('+CF+')',m=>F('tpopc',m[1],X(m[2]))),
+ R('('+WET+')機率 (\\d+)%,信心度('+CF+')',m=>W(m[1],'tpopc',m[2],X(m[3]))),
  R('(.+?) ('+DAY+')',m=>(X(m[1])||m[1])+' '+D(m[2])),
  R('[^\\s、]+(?:、[^\\s、]+)+',m=>{const p=m[0].split('、');return p.every(X)?p.map(X).join(L.t.sep):null}),
 ];
@@ -523,7 +553,7 @@ function slot(t,s){const [k,a,b]=t.split(':');
  if(k==='sys')return sys(s);
  if(k==='d'||k==='sp')return DL(s).replace(/到/g,L.t.to);
  if(k==='sps')return s.split('、').map(x=>DL(x).replace(/到/g,L.t.to));
- if(k==='r')return s.replace(/(\d)–(?=-?\d)/g,'$1'+L.t.to);
+ if(k==='r')return s==='–'?s:rg(s);
  if(k==='m')return names(s);
  return s}
 const join=(a,j)=>j!=null?a.join(j):lang!=='en'?a.join('、'):a.length<3?a.join(' and '):a.slice(0,-1).join(', ')+' and '+a[a.length-1];

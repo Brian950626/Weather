@@ -12,6 +12,7 @@
 - 「為什麼」先講和結果一致的原因,再講相反的因素,並說明為什麼後者沒有
   占上風。高空的訊號常常互相拉扯,只把它們並列,讀起來就是自相矛盾。
 - 每一天都要有「怎麼準備」,不下雨也要說一聲不用帶傘。
+- 句子先用「雨」「涼」寫,下雪或很冷的日子用 precip.say 換成雪的說法;雪量用公分。
 """
 
 from __future__ import annotations
@@ -19,7 +20,9 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import date
 
+from . import precip as pt
 from .analysis import DayForecast
+from .fmt import num, span
 from .periods import PeriodForecast, by_day
 from .upper import UpperDay
 
@@ -63,6 +66,8 @@ SYSTEMS = {
     "天氣穩定": "沒有明顯的天氣系統,天氣穩定",
     "沒有明顯天氣系統,局部短暫雨": "沒有明顯的天氣系統,局部有短暫陣雨",
 }
+# 名稱本身寫到雨的,另外有下雪、雨或雪的版本(例如「水氣偏多、有雪」)
+SYSTEMS |= {pt.say(name, form): pt.say(words, form) for name, words in SYSTEMS.items() if "雨" in name for form in (pt.SNOW, pt.MIXED)}
 
 # 給「這些數字怎麼看」用的說明,和程式的門檻一致
 HOW_TO_READ = (
@@ -74,6 +79,11 @@ HOW_TO_READ = (
     ("風速(公里/小時)", "12 以下是微風;12–28 樹葉會搖、感覺得到風;29–49 風偏大,撐傘吃力;50 以上是強風,騎車要小心。"),
     ("顏色", "綠色代表降雨,紅色是高溫,藍色是低溫。"),
 )
+# 這一週可能下雪的地點,在「雨量」後面多這兩條
+HOW_TO_READ_SNOW = (
+    ("雨和雪怎麼分", "看模式給的降雪量;模式在高山和山邊常把雪當成雨,這時改用當地每 3 小時的氣溫修正。降水裡七成以上是雪就寫「雪」、畫雪花,不到三成寫「雨」,中間寫「雨或雪」。機率的算法和門檻都和下雨相同。"),
+    ("降雪量(公分)", "降水 1 毫米約等於 0.7 公分的雪。一整天 1–3 公分是薄薄一層,3–8 公分會積起來,8–15 公分雪勢明顯,15 公分以上是大雪。雪會融化、壓實,實際的積雪通常比較薄。"),
+)
 
 
 def _label(day: str) -> str:
@@ -81,8 +91,10 @@ def _label(day: str) -> str:
     return f"{d.month}/{d.day}({'一二三四五六日'[d.weekday()]})"
 
 
-def system_words(headline: str) -> str:
-    """把「高空槽接近 → 鋒面通過、東北季風增強」這類標題逐段翻成白話。"""
+def system_words(headline: str, form: str = pt.RAIN, cold: bool = False) -> str:
+    """把「高空槽接近 → 鋒面通過、東北季風增強」這類標題逐段翻成白話。form、cold 是那段日子下雨還是下雪、冷不冷。"""
+    # 名稱裡已經寫明雨或雪的(例如「水氣偏多、有雪」)照名稱,不跟著 form
+    say = lambda name: pt.say(SYSTEMS.get(name, name), pt.RAIN if "雨" in name or "雪" in name else form, cold)
     steps = []
     for step in headline.split("→"):
         parts, words = [p.strip() for p in step.split("、")], []
@@ -91,10 +103,10 @@ def system_words(headline: str) -> str:
             # 「東北季風減弱、回暖」這類名稱本身含頓號,先試兩段合起來
             pair = "、".join(parts[i:i + 2])
             if i + 1 < len(parts) and pair in SYSTEMS:
-                words.append(SYSTEMS[pair])
+                words.append(say(pair))
                 i += 2
             else:
-                words.append(SYSTEMS.get(parts[i], parts[i]))
+                words.append(say(parts[i]))
                 i += 1
         steps.append(";".join(words))
     return ",接著".join(steps)
@@ -110,6 +122,27 @@ def rain_words(mm: float) -> str:
     if mm < 40:
         return "雨勢明顯"
     return "大雨"
+
+
+def snow_words(cm: float) -> str:
+    if cm < 3:
+        return "薄薄一層的小雪"
+    if cm < 8:
+        return "會積起來的雪"
+    if cm < 15:
+        return "雪勢明顯"
+    return "大雪"
+
+
+def sleet_words(mm: float) -> str:
+    """雨或雪都有可能的日子,用換算成水的量來說。"""
+    if mm < 5:
+        return "不大的雨雪"
+    if mm < 15:
+        return "需要撐傘的雨雪"
+    if mm < 40:
+        return "雨雪明顯"
+    return "很大的雨雪"
 
 
 def wind_words(kmh: float) -> str:
@@ -166,31 +199,53 @@ def _when(cells: dict[str, PeriodForecast] | None) -> str:
     return f"比較可能在{top[1]}" if top[0] >= 0.3 else ""
 
 
+def _cold(fc: DayForecast) -> bool:
+    return fc.tmax.p50 < pt.COLD_TMAX
+
+
+def _in_cm(fc: DayForecast) -> bool:
+    """這一天的量用降雪公分數來說;雨、雨或雪用換算成水的毫米數。"""
+    return fc.form == pt.SNOW and fc.snow is not None
+
+
+def _heavy(fc: DayForecast) -> bool:
+    """偏多的情況下會不會下得很大:雨 30 毫米以上,雪 10 公分以上。"""
+    return fc.snow.p90 >= 10 if _in_cm(fc) else fc.precip.p90 >= 30
+
+
+def _amount(fc: DayForecast) -> str:
+    """有下的話會下多少,接在「多半」後面。"""
+    middle = fc.snow.p50 if _in_cm(fc) else fc.precip.p50
+    if middle < 1:
+        return pt.say("雨量很少", fc.form)
+    words = (snow_words if _in_cm(fc) else rain_words if fc.form == pt.RAIN else sleet_words)(middle)
+    return f"{'' if words.endswith('明顯') else '是'}{words}(約 {num(middle)} {'公分' if _in_cm(fc) else '毫米'})"
+
+
 def _weather(fc: DayForecast, previous: DayForecast | None, cells) -> str:
-    temps = f"白天約 {fc.tmax.p50:.0f} 度、清晨約 {fc.tmin.p50:.0f} 度"
-    amount = f"{rain_words(fc.precip.p50)}(約 {fc.precip.p50:.0f} 毫米)" if fc.precip.p50 >= 1 else "雨量很少"
+    say = lambda text: pt.say(text, fc.form, _cold(fc))
+    temps = f"白天約 {num(fc.tmax.p50)} 度、清晨約 {num(fc.tmin.p50)} 度"
     if fc.pop >= WET:
-        rain = f"會下雨(機率 {fc.pop:.0%}),多半是{amount}"
-        if fc.precip.p90 >= 30:
-            rain += f",雨多的話可能到 {fc.precip.p90:.0f} 毫米"
+        rain = f"{say('會下雨')}(機率 {fc.pop:.0%}),多半{_amount(fc)}"
+        if _heavy(fc):
+            most = f"{num(fc.snow.p90)} 公分" if _in_cm(fc) else f"{num(fc.precip.p90)} 毫米"
+            rain += f",{say('雨多的話可能到')} {most}"
     elif fc.pop >= MAYBE:
-        rain = f"可能下雨(機率 {fc.pop:.0%}),有下的話多半是{amount}"
+        rain = f"{say('可能下雨')}(機率 {fc.pop:.0%}),有下的話多半{_amount(fc)}"
     elif fc.pop >= SHOWERY:
-        rain = f"大致不會下雨,但可能有短暫陣雨(機率 {fc.pop:.0%})"
+        rain = f"{say('大致不會下雨,但可能有短暫陣雨')}(機率 {fc.pop:.0%})"
     else:
         cover = fc.cloud.p50 if fc.cloud else 50
-        rain = "天氣晴朗" if cover < 40 else "多雲,不會下雨" if cover < 85 else "陰天,但不會下雨"
+        rain = say("天氣晴朗" if cover < 40 else "多雲,不會下雨" if cover < 85 else "陰天,但不會下雨")
     when = _when(cells) if fc.pop >= SHOWERY else ""
     change = ""
     if previous is not None:
         delta = fc.tmax.p50 - previous.tmax.p50
         if delta <= -3:
-            change = f",比前一天涼 {abs(delta):.0f} 度"
+            change = f",{say('比前一天涼')} {num(-delta)} 度"
         elif delta >= 3:
-            change = f",比前一天暖 {delta:.0f} 度"
-    # 模式給的是降水量,不分雨或雪;這裡的用語和圖示都寫「雨」,天氣夠冷時要提醒一聲
-    snow = ";氣溫在冰點附近,降下來的可能是雪" if fc.pop >= SHOWERY and fc.tmax.p50 <= 2 else ""
-    return f"{rain}{',' + when if when else ''}{snow};{temps}{change}。"
+            change = f",比前一天暖 {num(delta)} 度"
+    return f"{rain}{',' + when if when else ''};{temps}{change}。"
 
 
 def _factors(up: UpperDay) -> tuple[list[str], list[str]]:
@@ -234,7 +289,7 @@ def _why(up: UpperDay | None, fc: DayForecast, previous_up: UpperDay | None = No
         if shallow:
             limits.append("只有低空潮濕、高處乾燥,雲長不高")
         if limits:
-            text += f"不過{join(limits)},所以雨不會太大,也不容易有雷雨。"
+            text += f"不過{join(limits)},所以雨不會太大" + (",也不容易有雷雨。" if fc.form == pt.RAIN else "。")
     elif kind == "maybe":
         if helps and (blocks or shallow):
             limits = blocks + (["只有低空潮濕、高處乾燥,雲長不高"] if shallow else [])
@@ -248,7 +303,7 @@ def _why(up: UpperDay | None, fc: DayForecast, previous_up: UpperDay | None = No
         if blocks:
             text = f"{'雨下不太起來' if fc.pop >= SHOWERY else '不太會下雨'},因為{join(blocks)},雲不容易發展。"
             if helps:
-                text += f"雖然{join(helps)},但還不足以成雨。"
+                text += f"雖然{join(helps)},但還不足以下雨。"
         elif helps:
             reason = "水氣只在低空、雲長不高" if shallow else "上升的力量不夠強"
             text = f"雖然{join(helps)},但{reason},所以{result}。"
@@ -260,34 +315,42 @@ def _why(up: UpperDay | None, fc: DayForecast, previous_up: UpperDay | None = No
         text += "靠近地面有一波冷空氣移入,所以氣溫下降。"
     elif up.tadv850 is not None and up.tadv850 <= -1.5:
         text += "低空有較冷的空氣移入。"
-    return text
+    return pt.say(text, fc.form)
 
 
 def _advice(fc: DayForecast, previous: DayForecast | None, up: UpperDay | None) -> list[str]:
     out = []
+    snow = fc.form == pt.SNOW
     if fc.pop >= WET:
-        out.append("出門帶傘")
-        if fc.precip.p90 >= 30:
-            out.append("留意較大雨勢,低窪處小心積水")
+        out.append("出門穿防滑的鞋子" if snow else "出門帶傘")
+        if _heavy(fc):
+            out.append("留意積雪影響交通" if snow else pt.say("留意較大雨勢,低窪處小心積水", fc.form))
     elif fc.pop >= MAYBE:
-        out.append("帶把傘備用")
+        out.append("可能下雪,穿防滑的鞋子" if snow else "帶把傘備用")
     elif fc.pop >= SHOWERY:
-        out.append("包包放把摺疊傘就夠了")
+        out.append("偶爾飄雪,不太影響外出" if snow else "包包放把摺疊傘就夠了")
     else:
         out.append("不用帶傘")
+    if fc.form == pt.MIXED and fc.pop >= MAYBE:
+        out.append("路面濕滑要小心")
     if up is not None and up.k is not None and up.k >= 30 and fc.pop >= MAYBE:
         out.append("打雷時避免待在空曠處")
     if previous is not None and fc.tmax.p50 - previous.tmax.p50 <= -3:
-        out.append("明顯變涼,加件外套")
-    if fc.tmin.p50 < 14:
-        out.append("早晚偏冷,注意保暖")
+        out.append("明顯變冷,多穿一層" if _cold(fc) else "明顯變涼,加件外套")
+    if round(fc.tmax.p50) <= 0:  # 和畫面上四捨五入後的度數一致
+        out.append("整天在冰點以下,注意保暖和路面結冰")
+    elif round(fc.tmin.p50) < 0:
+        out.append("早晚在冰點以下,注意保暖和路面結冰")
+    elif fc.tmin.p50 < 14:
+        out.append("整天偏冷,注意保暖" if _cold(fc) else "早晚偏冷,注意保暖")
     if fc.tmax.p50 >= 33:
         out.append("天氣炎熱,注意防曬和補充水分")
     elif fc.tmax.p50 - fc.tmin.p50 >= 9:
         out.append("日夜溫差大,採洋蔥式穿法")
-    if (fc.gust and fc.gust.p90 >= 55) or (fc.wind and fc.wind.p50 >= 35):
+    if fc.windy:
         out.append("風大,騎車和海邊活動要小心")
-    if fc.pop < SHOWERY and (fc.cloud is None or fc.cloud.p50 < 75):
+    # 太冷、太熱或風大時,沒下雨也稱不上適合戶外活動
+    if fc.pop < SHOWERY and (fc.cloud is None or fc.cloud.p50 < 75) and pt.COLD_TMAX <= fc.tmax.p50 < 33 and not fc.windy:
         out.append("適合戶外活動和曬衣服")
     return out
 
@@ -368,15 +431,19 @@ def _spans(days: list[DayForecast]) -> str:
 
 def _temps(days: list[DayForecast]) -> str:
     low, high = min(f.tmax.p50 for f in days), max(f.tmax.p50 for f in days)
-    return f"白天約 {high:.0f} 度" if round(high) == round(low) else f"白天約 {low:.0f}–{high:.0f} 度"
+    return f"白天約 {num(high) if num(high) == num(low) else span(low, high)} 度"
+
+
+def _form(days: list[DayForecast]) -> str:
+    """幾天合起來是下雨、下雪,還是都有。"""
+    return pt.combine((f.form, f.pop) for f in days)
 
 
 def _segment(days: list[DayForecast], previous: list[DayForecast] | None) -> str:
     kind = _kind(days[0])
     if kind == "wet":
-        heavy = any(f.precip.p90 >= 30 for f in days)
-        light = all(f.precip.p50 < 5 for f in days)
-        what = "會下雨" + (",雨勢可能不小" if heavy else ",但雨量不大" if light else "")
+        light = all(f.snow.p50 < 3 if _in_cm(f) else f.precip.p50 < 5 for f in days)
+        what = "會下雨" + (",雨勢可能不小" if any(map(_heavy, days)) else ",但雨量不大" if light else "")
     elif kind == "maybe":
         what = "雲多、可能下雨"
     else:
@@ -392,42 +459,48 @@ def _segment(days: list[DayForecast], previous: list[DayForecast] | None) -> str
         elif delta >= 3:
             change = ",氣溫回升"
     lead = "接著 " if previous else ""
-    return f"{lead}{_span(days)}{what}{change},{_temps(days)}。"
+    return f"{lead}{_span(days)}{pt.say(what + change, _form(days), _cold(days[0]))},{_temps(days)}。"
 
 
 def _headline(forecast: list[DayForecast]) -> str:
-    wet = [f for f in forecast if _kind(f) == "wet"]
     unsettled = [f for f in forecast if _kind(f) != "dry"]
+    return pt.say(_rain_headline(forecast, unsettled), _form(unsettled or forecast))
+
+
+def _rain_headline(forecast: list[DayForecast], unsettled: list[DayForecast]) -> str:
+    rainy = [f for f in forecast if _kind(f) == "wet"]
     dry = [f for f in forecast if _kind(f) == "dry"]
     if not unsettled:
         return "未來一週天氣穩定,幾乎不會下雨。"
-    if len(wet) == len(forecast):
+    if len(rainy) == len(forecast):
         return "未來一週幾乎天天都會下雨。"
-    # 把一週看成「穩定」和「不穩定」交替的幾段;只有兩段時才說前好後壞
+    # 把一週看成「穩定」和「不穩定」交替的幾段;只有兩段、不穩定的也不只一天時才說前好後壞
     blocks = []
     for fc in forecast:
         steady = _kind(fc) == "dry"
         if not blocks or blocks[-1] != steady:
             blocks.append(steady)
-    if blocks == [True, False]:
-        return f"未來一週前好後壞:前面幾天穩定,{_label(unsettled[0].day)}起轉為有雨。"
-    if blocks == [False, True]:
-        return f"未來一週前壞後好:前面幾天有雨,{_label(dry[0].day)}起轉為穩定。"
+    if len(unsettled) > 1 and blocks == [True, False]:
+        return f"未來一週前好後壞:前面幾天穩定,{_label(unsettled[0].day)}起{'轉為有雨' if rainy else '可能下雨'}。"
+    if len(unsettled) > 1 and blocks == [False, True]:
+        return f"未來一週前壞後好:前面幾天{'有雨' if rainy else '可能下雨'},{_label(dry[0].day)}起轉為穩定。"
     if not dry:
-        return f"未來一週天氣都不穩定,{_spans(wet)}最容易下雨。" if wet else "未來一週天氣都不太穩定,每天都可能下雨。"
+        return f"未來一週天氣都不穩定,{_spans(rainy)}最容易下雨。" if rainy else "未來一週天氣都不太穩定,每天都可能下雨。"
     if len(dry) >= len(unsettled):
-        return f"未來一週大致穩定,只有{_spans(unsettled)}{'會' if wet else '可能'}下雨。"
+        return f"未來一週大致穩定,只有{_spans(unsettled)}{'會' if rainy else '可能'}下雨。"
     return f"未來一週多雨,只有{_spans(dry)}比較穩定。"
 
 
 def week_summary(forecast: list[DayForecast], upper_days: list[UpperDay] | None = None) -> WeekSummary | None:
     if not forecast:
         return None
-    wet = [f for f in forecast if _kind(f) == "wet"]
+    rainy = [f for f in forecast if _kind(f) == "wet"]
 
+    # 連續幾天天氣相同(會下、可能下、不太會下)的合成一段;下雨轉下雪時分開說
+    same = lambda a, b: _kind(a) == _kind(b) and (_kind(a) == "dry" or a.form == b.form)
     groups: list[list[DayForecast]] = []
     for fc in forecast:
-        if groups and _kind(groups[-1][-1]) == _kind(fc):
+        if groups and same(groups[-1][-1], fc):
             groups[-1].append(fc)
         else:
             groups.append([fc])
@@ -435,33 +508,37 @@ def week_summary(forecast: list[DayForecast], upper_days: list[UpperDay] | None 
 
     cause = ""
     if upper_days:
-        approaching = [u for u in upper_days if u.lift and u.regime in ("槽前", "槽線過境")]
+        chilly = {f.day for f in forecast if _cold(f)}
+        gap = lambda f, u: (date.fromisoformat(f.day) - date.fromisoformat(u.day)).days
+        # 槽線接近的當天或隔天真的變天,才說它是天氣轉壞的原因
+        approaching = [u for u in upper_days if u.lift and u.regime in ("槽前", "槽線過境")
+                       and any(_kind(f) != "dry" and 0 <= gap(f, u) <= 1 for f in forecast)]
         stable = [u for u in upper_days if u.outlook == "stable"]
-        shallow = [u for u in upper_days if u.outlook == "shallow"]
+        shallow = {u.day for u in upper_days if u.outlook == "shallow"}
         cold = [b for a, b in zip(upper_days, upper_days[1:]) if a.t925 is not None and b.t925 is not None and b.t925 - a.t925 <= -3]
         notes = []
         if approaching:
             notes.append(f"{_label(approaching[0].day)}前後有一道高空的低壓帶接近,是天氣轉壞的主因")
         if cold:
-            notes.append(f"{_label(cold[0].day)}有一波冷空氣從近地面移入,所以會變涼")
-        if shallow and wet:
-            notes.append("下雨的日子多半是低雲帶來的小雨,不是大範圍的強降雨")
-        if stable and not approaching:
-            notes.append("高空以高壓為主,所以天氣穩定")
+            notes.append(pt.say(f"{_label(cold[0].day)}有一波冷空氣從近地面移入,所以會變涼", cold=cold[0].day in chilly))
+        if rainy and not any(map(_heavy, rainy)) and sum(f.day in shallow for f in rainy) * 2 > len(rainy):
+            notes.append(pt.say("下雨的日子多半是低雲帶來的小雨,不是大範圍的強降雨", _form(rainy)))
+        if len(stable) * 2 >= len(upper_days) and not approaching:
+            notes.append("高空的空氣多半在下沉,所以天氣穩定")
         if notes:
             cause = "原因:" + ";".join(notes) + "。"
 
     watch = []
-    heavy = [f for f in forecast if f.pop >= MAYBE and f.precip.p90 >= 30]
+    heavy = [f for f in forecast if f.pop >= MAYBE and _heavy(f)]
     if heavy:
-        watch.append(_spans(heavy) + "雨勢可能較大")
+        watch.append(_spans(heavy) + pt.say("雨勢可能較大", _form(heavy)))
     cooling = [b for a, b in zip(forecast, forecast[1:]) if b.tmax.p50 - a.tmax.p50 <= -3]
     if cooling:
-        watch.append(_spans(cooling) + "明顯變涼,記得加衣服")
+        watch.append(_spans(cooling) + pt.say("明顯變涼,記得加衣服", cold=all(map(_cold, cooling))))
     hot = [f for f in forecast if f.tmax.p50 >= 33]
     if hot:
         watch.append(_spans(hot) + "很熱,注意防曬補水")
-    windy = [f for f in forecast if (f.gust and f.gust.p90 >= 55) or (f.wind and f.wind.p50 >= 35)]
+    windy = [f for f in forecast if f.windy]
     if windy:
         watch.append(_spans(windy) + "風大")
     unsure = [f for f in forecast if _unsure(f)]

@@ -7,7 +7,8 @@ from dataclasses import asdict
 from datetime import date
 
 from .analysis import DayForecast, Ensemble, Signal
-from . import plain
+from . import plain, precip as pt
+from .fmt import num, signed, span
 from .history import Comparison, Trend
 from .periods import PERIODS, PeriodForecast, by_day
 from .upper import PWAT_RICH, UpperDay, WindShift, compass, trough_passage
@@ -28,11 +29,24 @@ def _label(day: str) -> str:
 
 
 def _range(spread, unit: str = "") -> str:
-    return f"{spread.p50:.0f}{unit} ({spread.p10:.0f}–{spread.p90:.0f})"
+    return f"{num(spread.p50)}{unit} ({span(spread.p10, spread.p90)})"
+
+
+def place_form(forecast: list[DayForecast]) -> str:
+    """這個地點這一週下雨、下雪,還是都有:表頭和整週的說明用這個用詞。"""
+    return pt.combine((fc.form, fc.pop) for fc in forecast)
+
+
+def amount(fc: DayForecast) -> str:
+    """日雨量「中位數 / 偏多」;下雪的日子另外寫出降雪公分數。"""
+    text = f"{fc.precip.p50:.0f} / {fc.precip.p90:.0f}"
+    snowy = fc.form != pt.RAIN and fc.snow is not None and fc.snow.p90 >= 1
+    return f"{text}(雪 {num(fc.snow.p50)} / {num(fc.snow.p90)} cm)" if snowy else text
 
 
 def _table(forecast: list[DayForecast]) -> list[str]:
     head = ["日期", "天氣", "高溫°C (10–90%)", "低溫°C (10–90%)", "降雨機率", "雨量mm 中位/偏多", "最大風 km/h", "信心"]
+    head = [pt.say(h, place_form(forecast)) for h in head]
     rows = [head]
     for fc in forecast:
         wind = "–"
@@ -47,7 +61,7 @@ def _table(forecast: list[DayForecast]) -> list[str]:
                 _range(fc.tmax),
                 _range(fc.tmin),
                 f"{fc.pop:.0%}",
-                f"{fc.precip.p50:.0f} / {fc.precip.p90:.0f}",
+                amount(fc),
                 wind,
                 f"{fc.confidence_label} {fc.confidence}",
             ]
@@ -77,9 +91,9 @@ def highlights(forecast: list[DayForecast]) -> list[str]:
     out = []
     warm = max(forecast, key=lambda f: f.tmax.p50)
     cool = min(forecast, key=lambda f: f.tmax.p50)
-    line = f"氣溫:白天高溫 {cool.tmax.p50:.0f}–{warm.tmax.p50:.0f}°C,最暖 {_label(warm.day)}、最涼 {_label(cool.day)}"
+    line = f"氣溫:白天高溫 {span(cool.tmax.p50, warm.tmax.p50)}°C,最暖 {_label(warm.day)}、最{'冷' if cool.tmax.p50 < pt.COLD_TMAX else '涼'} {_label(cool.day)}"
     night = min(forecast, key=lambda f: f.tmin.p50)
-    line += f";最低溫出現在 {_label(night.day)} 約 {night.tmin.p50:.0f}°C。"
+    line += f";最低溫出現在 {_label(night.day)} 約 {num(night.tmin.p50)}°C。"
     out.append(line)
 
     swings = [(b.tmax.p50 - a.tmax.p50, b) for a, b in zip(forecast, forecast[1:])]
@@ -88,24 +102,28 @@ def highlights(forecast: list[DayForecast]) -> list[str]:
     if drops or rises:
         out.append("明顯變化:" + "、".join(drops + rises) + "(與前一天相比)。")
 
-    wet = [f for f in forecast if f.pop >= 0.6]
+    rainy = [f for f in forecast if f.pop >= 0.6]
     maybe = [f for f in forecast if 0.3 <= f.pop < 0.6]
     dry = [f for f in forecast if f.pop < 0.3]
     parts = []
-    if wet:
-        parts.append(f"{_runs(wet)} 降雨機率高")
+    if rainy:
+        parts.append(f"{_runs(rainy)} 降雨機率高")
     if maybe:
         parts.append(f"{_runs(maybe)} 可能有雨")
     if dry:
         parts.append(f"{_runs(dry)} 大致無雨")
-    out.append("降雨:" + ";".join(parts) + "。")
+    out.append(pt.say("降雨:" + ";".join(parts) + "。", place_form(forecast)))
 
-    heavy = [f for f in forecast if f.pop_heavy >= 0.1]
+    heavy = [f for f in forecast if f.pop_heavy >= 0.1 and f.form != pt.SNOW]
     if heavy:
         detail = "、".join(f"{_label(f.day)}({f.pop_heavy:.0%})" for f in heavy)
-        out.append(f"大雨風險:日雨量達 50 mm 以上的機率 {detail}。")
+        out.append(pt.say(f"大雨風險:日雨量達 50 mm 以上的機率 {detail}。", place_form(heavy)))
+    deep = [f for f in forecast if f.pop_heavy_snow >= 0.1 and f.form == pt.SNOW]
+    if deep:
+        detail = "、".join(f"{_label(f.day)}({f.pop_heavy_snow:.0%})" for f in deep)
+        out.append(f"大雪風險:日降雪量達 15 cm 以上的機率 {detail}。")
 
-    windy = [f for f in forecast if (f.gust and f.gust.p90 >= 60) or (f.wind and f.wind.p50 >= 40)]
+    windy = [f for f in forecast if f.windy]
     if windy:
         out.append(f"強風:{_runs(windy)} 風勢較大。")
     return out
@@ -119,17 +137,17 @@ def uncertainty(forecast: list[DayForecast]) -> list[str]:
         notes = []
         if fc.scenario:
             s = fc.scenario
-            notes.append(f"成員分成兩群:{s.low_share:.0%} 高溫約 {s.low:.0f}°C、{s.high_share:.0%} 約 {s.high:.0f}°C")
+            notes.append(f"成員分成兩群:{s.low_share:.0%} 高溫約 {num(s.low)}°C、{s.high_share:.0%} 約 {num(s.high)}°C")
         if fc.tmax_gap >= 2 and len(fc.system_tmax) > 1:
-            parts = " / ".join(f"{n} {v:.0f}" for n, v in sorted(fc.system_tmax.items(), key=lambda kv: -kv[1]))
+            parts = " / ".join(f"{n} {num(v)}" for n, v in sorted(fc.system_tmax.items(), key=lambda kv: -kv[1]))
             notes.append(f"各模式高溫中位數 {parts}°C")
         if fc.pop_gap >= 0.4 and len(fc.system_pop) > 1:
             parts = " / ".join(f"{n} {v:.0%}" for n, v in sorted(fc.system_pop.items(), key=lambda kv: -kv[1]))
             notes.append(f"各模式降雨機率 {parts}")
         if not notes and fc.confidence < 45:
-            notes.append(f"成員離散度大(高溫 {fc.tmax.p10:.0f}–{fc.tmax.p90:.0f}°C、降雨機率 {fc.pop:.0%})")
+            notes.append(f"成員離散度大(高溫 {span(fc.tmax.p10, fc.tmax.p90)}°C、降雨機率 {fc.pop:.0%})")
         if notes:
-            out.append(f"{_label(fc.day)}:" + ";".join(notes) + "。")
+            out.append(pt.say(f"{_label(fc.day)}:" + ";".join(notes) + "。", fc.form))
     return out
 
 
@@ -143,9 +161,9 @@ def period_rows(rows: list[PeriodForecast]) -> list[list[str]]:
             if cell is None or cell.temp is None:
                 line.append("–")
             elif cell.pop is None:  # 資料沒有涵蓋到這個時段結束,雨量不完整
-                line.append(f"{cell.temp.p50:.0f}°")
+                line.append(f"{num(cell.temp.p50)}°")
             else:
-                text = f"{cell.temp.p50:.0f}° {cell.sky} {cell.pop:.0%}"
+                text = f"{num(cell.temp.p50)}° {cell.sky} {cell.pop:.0%}"
                 if (cell.pop_5mm or 0) >= 0.05:  # 雨可能下得多時,補上下到 5 mm 以上的機率
                     text += f"(≥5mm {cell.pop_5mm:.0%})"
                 line.append(text)
@@ -161,7 +179,7 @@ def _grid(table: list[list[str]]) -> list[str]:
 
 
 def _signed(value: float | None, digits: int = 1) -> str:
-    return "–" if value is None else f"{value:+.{digits}f}"
+    return "–" if value is None else signed(value, digits)
 
 
 def _wind(direction: float | None, speed: float | None) -> str:
@@ -198,7 +216,7 @@ def upper_rows(rows: list[UpperDay]) -> list[list[str]]:
     """高空分析表(第一列是標題),文字報表與網頁共用。"""
     table = [["日期", "250風", "噴流軸", "輻散", "500槽脊", "高度m", "700濕度", "850溫/濕/風", "平流", "925風", "PWAT", "K", "CAPE"]]
     for r in rows:
-        low = "–" if r.t850 is None or r.rh850 is None else f"{r.t850:.0f}°C {r.rh850:.0f}% {_wind(r.dir850, r.wind850)}"
+        low = "–" if r.t850 is None or r.rh850 is None else f"{num(r.t850)}°C {r.rh850:.0f}% {_wind(r.dir850, r.wind850)}"
         table.append(
             [
                 _label(r.day),
@@ -212,7 +230,7 @@ def upper_rows(rows: list[UpperDay]) -> list[list[str]]:
                 _signed(r.tadv850),
                 _low_wind(r),
                 "–" if r.pwat is None else f"{r.pwat:.0f}",
-                "–" if r.k is None else f"{r.k:.0f}",
+                "–" if r.k is None else num(r.k),
                 "–" if r.cape is None else f"{r.cape:.0f}",
             ]
         )
@@ -243,7 +261,7 @@ def upper_impact(rows: list[UpperDay], forecast: list[DayForecast], southern: bo
     if passage:
         first, second = passage
         when = f" {_label(first)} 過境" if first == second else f"在 {_label(first)} 到 {_label(second)} 之間通過"
-        out.append(f"槽線:500 hPa 槽線{when},通過前高空吹{before}、較易有雨,通過後轉{after}。")
+        out.append(pt.say(f"槽線:500 hPa 槽線{when},通過前高空吹{before}、較易有雨,通過後轉{after}。", place_form(forecast)))
     jets = [r for r in rows if r.has_jet and abs(r.jet_offset) <= 10]  # 太遠的噴流影響不到本地
     if jets:
         peak = max(jets, key=lambda r: r.jet_core)
@@ -261,18 +279,19 @@ def upper_impact(rows: list[UpperDay], forecast: list[DayForecast], southern: bo
         reasons = row.lift + row.sink
         text = row.verdict + (f"({'、'.join(reasons)})" if reasons else "")
         if fc:
-            wet, dry = fc.pop >= 0.6, fc.pop < 0.3
+            rainy, dry = fc.pop >= 0.6, fc.pop < 0.3
             if row.outlook in ("wet", "showery") and dry:
                 text += f";但系集降雨機率只有 {fc.pop:.0%},留意之後上修"
-            elif row.outlook == "wet" and not wet:
+            elif row.outlook == "wet" and not rainy:
                 text += f";但系集降雨機率只有 {fc.pop:.0%},高空條件比系集的降雨預報樂觀,以系集為準"
-            elif row.outlook in ("wet", "showery") and wet:
+            elif row.outlook in ("wet", "showery") and rainy:
                 text += f";與系集降雨機率 {fc.pop:.0%} 一致"
-            elif row.outlook == "neutral" and wet:
+            elif row.outlook == "neutral" and rainy:
                 text += f";系集降雨機率卻有 {fc.pop:.0%},雨主要由這裡看不到的低層或地形因素造成"
-            elif row.outlook == "shallow" and wet:
-                text += f";降雨機率雖有 {fc.pop:.0%},雨量不大(中位數 {fc.precip.p50:.0f} mm)"
-            elif row.outlook == "stable" and wet:
+            elif row.outlook == "shallow" and rainy:
+                middle = f"{num(fc.snow.p50)} cm" if fc.form == pt.SNOW and fc.snow else f"{fc.precip.p50:.0f} mm"
+                text += f";降雨機率雖有 {fc.pop:.0%},雨量不大(中位數 {middle})"
+            elif row.outlook == "stable" and rainy:
                 text += f";但系集降雨機率 {fc.pop:.0%},雨應來自低層或地形,高空並不支持"
             elif row.outlook == "stable" and dry:
                 text += ";與系集少雨一致"
@@ -292,9 +311,9 @@ def upper_impact(rows: list[UpperDay], forecast: list[DayForecast], southern: bo
             change = row.t925 - previous.t925
             if change <= -3:
                 extras.append(f"925 hPa 一天降溫 {abs(change):.0f}°C,低層冷空氣移入")
-            elif change >= 3:
+            elif change >= 3 and not (row.shift is not None and (row.shift.cooling or 0) >= 1):  # 已經寫了鋒面過後降溫,就不再寫升溫
                 extras.append(f"925 hPa 一天升溫 {change:.0f}°C")
-        out.append(f"{_label(row.day)}:{text}。" + "".join(f"{e}。" for e in extras))
+        out.append(pt.say(f"{_label(row.day)}:{text}。" + "".join(f"{e}。" for e in extras), fc.form if fc else pt.RAIN))
         previous = row
     return out
 
@@ -303,14 +322,14 @@ def _trend_text(trend: Trend) -> str:
     if trend.what == "pop":
         name, series = "降雨機率", " → ".join(f"{v:.0%}" for v in trend.values)
     else:
-        name, series = "高溫", " → ".join(f"{v:.0f}" for v in trend.values) + "°C"
+        name, series = "高溫", " → ".join(num(v) for v in trend.values) + "°C"
     if trend.kind == "swinging":
         return f"{name}來回擺盪({series}),模式還沒有定論"
     direction = "上修" if trend.kind == "rising" else "下修"
     return f"{name}連續 {len(trend.values) - 1} 次{direction}({series}),修正方向一致、趨勢較可信"
 
 
-def comparison_lines(comparison: Comparison) -> list[str]:
+def comparison_lines(comparison: Comparison, form: str = pt.RAIN) -> list[str]:
     """和上一次預報差多少,以及最近幾次起報是同方向修正還是來回擺盪。"""
     notes: dict[str, list[str]] = {}
     for c in comparison.changes:
@@ -325,7 +344,7 @@ def comparison_lines(comparison: Comparison) -> list[str]:
         notes.setdefault(trend.day, []).append(_trend_text(trend))
     if not notes:
         return ["沒有明顯變化,預報穩定。"]
-    return [f"{_label(day)}:" + ";".join(parts) + "。" for day, parts in sorted(notes.items())]
+    return [pt.say(f"{_label(day)}:" + ";".join(parts) + "。", form) for day, parts in sorted(notes.items())]
 
 
 def week_lines(forecast, upper_days) -> list[str]:
@@ -358,7 +377,7 @@ def render(
     total = sum(ens.member_count(name) for name in ens.systems)
     lines = [
         f"{place_name} 未來 {len(forecast)} 天天氣預報",
-        f"{where} · 時區 {meta.get('timezone') or 'UTC'} · 模式格點海拔 {meta.get('elevation') or 0:.0f} m",
+        f"{where} · 時區 {meta.get('timezone') or 'UTC'} · 海拔 {meta.get('elevation') or 0:.0f} m",
         f"資料:{counts} = {total} 個系集成員",
         "",
         *week_lines(forecast, upper_days),
@@ -367,7 +386,8 @@ def render(
         lines += [brief.lede, *(f"• 時段{'一二三'[s.index - 1]} {s.summary}" for s in brief.stages), ""]
     lines += _table(forecast)
     if period_list:
-        lines += ["", "時段預報(氣溫、天氣、6 小時內降雨機率;括號是雨量達 5 mm 以上的機率)", *_grid(period_rows(period_list))]
+        title = pt.say("時段預報(氣溫、天氣、6 小時內降雨機率;括號是雨量達 5 mm 以上的機率)", place_form(forecast))
+        lines += ["", title, *_grid(period_rows(period_list))]
     lines += ["", "重點", *(f"• {line}" for line in highlights(forecast))]
     if signal_list:
         lines += ["", "天氣型態(氣壓與高空場)"]
@@ -393,7 +413,7 @@ def render(
     if upper_days:
         lines += ["", "名詞對照"] + [f"• {term}:{meaning}" for term, meaning in plain.GLOSSARY]
     if comparison:
-        lines += ["", f"與 {comparison.age_hours:.0f} 小時前的預報比較", *(f"• {line}" for line in comparison_lines(comparison))]
+        lines += ["", f"與 {comparison.age_hours:.0f} 小時前的預報比較", *(f"• {line}" for line in comparison_lines(comparison, place_form(forecast)))]
     lines += [
         "",
         "說明:數值是所有成員的中位數,括號為 10–90% 範圍;降雨機率是日雨量達 1 mm 的成員比例;",
@@ -442,6 +462,6 @@ def to_json(place_name, ens, forecast, signal_list, comparison=None, upper_days=
             "age_hours": round(comparison.age_hours, 1),
             "changes": [asdict(c) for c in comparison.changes],
             "trends": [asdict(t) for t in comparison.trends],
-            "notes": comparison_lines(comparison),
+            "notes": comparison_lines(comparison, place_form(forecast)),
         },
     }
