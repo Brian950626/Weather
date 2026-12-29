@@ -81,7 +81,7 @@ def main(argv: list[str] | None = None) -> int:
     if not forecast:
         print("資料中沒有可用的預報日", file=sys.stderr)
         return 1
-    signal_list = analysis.signals(ens, args.days)
+    signal_list = analysis.signals(ens, args.days, {fc.day: fc.pop for fc in forecast})
     upper_days = None
     if upper_raw and not args.no_upper:
         try:

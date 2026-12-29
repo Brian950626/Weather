@@ -6,7 +6,7 @@ import unicodedata
 from dataclasses import asdict
 from datetime import date
 
-from .analysis import DayForecast, Ensemble, Signal
+from .analysis import SETTLED, DayForecast, Ensemble, Signal
 from . import plain, precip as pt
 from .fmt import num, signed, span
 from .history import Comparison, Trend
@@ -278,11 +278,17 @@ def upper_impact(rows: list[UpperDay], forecast: list[DayForecast], southern: bo
         fc = surface.get(row.day)
         reasons = row.lift + row.sink
         verdict = row.verdict
-        if fc and fc.pop >= plain.SETTLED:  # 地面可能會下的日子,只說高空的狀況
+        heavy = fc is not None and plain.sizable(fc)
+        if fc and fc.pop >= SETTLED:  # 地面可能會下的日子,只說高空的狀況
             verdict = verdict.removesuffix(",天氣穩定")
+        if fc and row.outlook == "shallow":
+            if fc.pop < SETTLED:
+                verdict = verdict.replace("降雨以淺層為主、雨量有限", "不太會下雨")
+            elif heavy:  # 雨勢明顯的日子只說水氣的分布,不寫「雨量有限」
+                verdict = verdict.partition("中層乾燥")[0] + "中層乾燥"
         text = verdict + (f"({'、'.join(reasons)})" if reasons else "")
         if fc:
-            rainy, dry = fc.pop >= 0.6, fc.pop < plain.SETTLED
+            rainy, dry = fc.pop >= 0.6, fc.pop < SETTLED
             if row.outlook in ("wet", "showery") and dry:
                 text += f";但系集降雨機率只有 {fc.pop:.0%},留意之後上修"
             elif row.outlook == "wet" and not rainy:
@@ -293,7 +299,10 @@ def upper_impact(rows: list[UpperDay], forecast: list[DayForecast], southern: bo
                 text += f";系集降雨機率卻有 {fc.pop:.0%},雨主要由這裡看不到的低層或地形因素造成"
             elif row.outlook == "shallow" and rainy:
                 middle = f"{num(fc.snow.p50)} cm" if fc.form == pt.SNOW and fc.snow else f"{fc.precip.p50:.0f} mm"
-                text += f";降雨機率雖有 {fc.pop:.0%},雨量不大(中位數 {middle})"
+                if heavy:
+                    text += f";但系集降雨機率 {fc.pop:.0%}、中位數 {middle},比高空條件看起來更容易下雨,以系集為準"
+                else:
+                    text += f";降雨機率雖有 {fc.pop:.0%},雨量不大(中位數 {middle})"
             elif row.outlook == "stable" and rainy:
                 text += f";但系集降雨機率 {fc.pop:.0%},雨應來自低層或地形,高空並不支持"
             elif row.outlook == "stable" and dry:

@@ -329,6 +329,55 @@ class BriefingTest(unittest.TestCase):
                                        briefing.DayRole(days[2].day, "warm", "冷空氣減弱、回暖")], patterns=patterns)[0]
         self.assertTrue(stage.plain.startswith("冷暖空氣的交界通過,但不太會下雨"), stage.plain)
 
+    def test_reasons_agree_with_the_rain_chance(self):
+        """高空的條件有利下雨,但那段日子不太會下(或相反)時,理由要說清楚,不能各說各話。"""
+        ahead = upper.UpperDay("2026-01-01", regime="槽前", trough=-8, z500=5800.0, rh850=85.0, rh700=80.0, k=12.0, tadv850=2.0, div250=0.5, moisture="深厚")
+        high = upper.UpperDay("2026-01-01", regime="槽後", trough=9, z500=5900.0, subtropical_high=True, rh850=60.0, rh700=20.0, k=12.0)
+        say = lambda row, pop, **kw: (dict(briefing._rationale([row], False, pop, **kw)[0]), briefing._rationale([row], False, pop, **kw)[1])
+        wet, joined = say(ahead, 0.9)
+        self.assertIn("槽前氣流上升、有利降雨", wet["500 hPa"])
+        self.assertIn("以層狀或地形性降雨為主", wet["水氣與不穩定"])
+        self.assertEqual(joined, "低層舉升與高層條件配合,水氣也深厚,有利較大範圍的降雨。")
+        dry, joined = say(ahead, 0.1)
+        self.assertIn("槽前氣流上升,但不太會下雨", dry["500 hPa"])
+        self.assertTrue(dry["水氣與不穩定"].endswith("不穩定度不高。"), dry["水氣與不穩定"])
+        self.assertEqual(joined, "低層舉升與高層條件配合,但系集的降雨機率低,以系集為準。")
+        self.assertIn("下沉、穩定、偏暖", say(high, 0.1)[0]["500 hPa"])
+        self.assertIn("以內,下沉、偏暖", say(high, 0.43)[0]["500 hPa"])
+        # 只有高層有利時:幾乎每天都下的時段不能說「降雨零星」,不下雨的時段也不能
+        aloft = upper.UpperDay("2026-01-01", regime="槽線過境", rh850=60.0, rh700=60.0)
+        self.assertEqual([say(aloft, pop)[1].split(",", 1)[1] for pop in (0.1, 0.5)], ["但低層缺少舉升機制,不太會下雨。", "但低層缺少舉升機制,降雨零星。"])
+        self.assertEqual(say(aloft, 0.95, form=precip.SNOW)[1], "高層有利上升,低層看不出明顯的舉升,雪多半來自高層的上升氣流或地形。")
+        # 雨勢明顯的日子,不能因為中層偏乾就說雨量受限
+        shallow = upper.UpperDay("2026-01-01", regime="槽線過境", rh850=85.0, rh700=30.0, tadv850=2.0, moisture="淺層")
+        self.assertEqual([say(shallow, 0.9, heavy=h)[1] for h in (False, True)], ["低層舉升與高層條件配合,但中層偏乾,雨量受限。", "低層舉升與高層條件配合。"])
+
+    def test_todays_levels_agree_with_todays_rain_chance(self):
+        meaning = lambda pop, **row: {level: text for level, _, text in briefing.current_analysis(upper.UpperDay("2026-01-01", z500=5850.0, **row), [], pop=pop)}
+        for regime, calm in (("槽後", "槽後氣流下沉,天氣轉穩定"), ("脊線上", "脊線上氣流下沉,天氣穩定")):
+            self.assertEqual(meaning(0.1, regime=regime)["500 hPa"], calm)
+            self.assertEqual(meaning(1.0, regime=regime)["500 hPa"], calm.split(",")[0] + ",雨多半來自低層或地形")
+        self.assertEqual(meaning(0.43, regime="槽後", subtropical_high=True)["500 hPa"], "在 588 線(5880 m)以內,副熱帶高壓控制,氣流下沉,雨多半來自低層或地形")
+        self.assertEqual([meaning(p, regime="槽線過境")["500 hPa"] for p in (0.0, 0.5)], ["槽線在上空,但不太會下雨", "槽線在上空,天氣最不穩定的時候"])
+        self.assertEqual([meaning(p, rh700=20.0)["700 hPa"] for p in (0.0, 0.5)], ["中層乾燥,雲長不高", "中層乾燥,只有低雲與淺層降雨"])
+
+    def test_signals_only_promise_a_change_that_shows_in_the_rain_chance(self):
+        text = lambda kind, pops: next(s.text for s in analysis.signals(self.pattern_ens(kind), pops=pops) if s.kind == kind)
+        days = ["2026-01-01", "2026-01-02", "2026-01-03"]
+        chance = lambda *values: dict(zip(days, values))
+        self.assertTrue(text("ridge", chance(0.9, 0.9, 0.1)).endswith("高空脊建立,天氣趨於穩定"))
+        self.assertTrue(text("ridge", chance(0.9, 0.9, 0.8)).endswith("高空脊建立"))
+        self.assertTrue(text("trough", chance(0.0, 0.0, 0.5)).endswith("高空槽接近,天氣轉不穩定"))
+        self.assertTrue(text("trough", chance(0.0, 0.1, 0.1)).endswith("高空槽接近"))
+        self.assertTrue(text("trough", None).endswith("天氣轉不穩定"))  # 沒有降雨機率可以比時照舊
+
+    def pattern_ens(self, kind):
+        """第二天 500 hPa 高度大幅上升(ridge)或下降(trough)的三天資料。"""
+        change = 200 if kind == "ridge" else -200
+        hours = [f"2026-01-0{d}T{h:02d}:00" for d in (1, 2, 3) for h in range(0, 24, 6)]
+        z500 = [5600.0 + (change if i >= 4 else 0) for i in range(len(hours))]
+        return analysis.Ensemble(meta={"latitude": 50.0}, days=["2026-01-01", "2026-01-02", "2026-01-03"], hours=hours, daily={}, hourly={"ECMWF": {"geopotential_height_500hPa": [z500]}})
+
     def test_warming_is_named_by_the_wind(self):
         self.assertTrue(briefing._from_south(180, 25))
         self.assertTrue(briefing._from_south(225, 25))
@@ -347,7 +396,10 @@ class BriefingTest(unittest.TestCase):
     def test_stage_titles_keep_the_story_short(self):
         self.assertEqual(briefing.stage_headline(["東北季風增強", "東北季風影響", "東北季風影響"]), "東北季風增強")
         self.assertEqual(briefing.stage_headline(["高壓脊建立", "副熱帶高壓籠罩", "天氣穩定"]), "副熱帶高壓籠罩")
-        self.assertEqual(briefing.stage_headline(["副熱帶高壓籠罩", "沒有明顯天氣系統,局部短暫雨", "天氣穩定"]), "副熱帶高壓籠罩")
+        # 高壓的白話是「天氣穩定」,所以有一天是局部短暫雨時要寫出來;別的系統就不用
+        self.assertEqual(briefing.stage_headline(["副熱帶高壓籠罩", "沒有明顯天氣系統,局部短暫雨", "天氣穩定"]), "副熱帶高壓籠罩 → 沒有明顯天氣系統,局部短暫雨")
+        self.assertEqual(briefing.stage_headline(["副熱帶高壓籠罩、水氣偏多", "沒有明顯天氣系統,局部短暫雨"]), "副熱帶高壓籠罩、水氣偏多")
+        self.assertEqual(briefing.stage_headline(["回暖", "沒有明顯天氣系統,局部短暫雨", "天氣穩定"]), "回暖")
         self.assertEqual(briefing.stage_headline(["天氣穩定"]), "天氣穩定")
         self.assertEqual(briefing.stage_headline(["高空槽接近", "水氣偏多、有雨", "鋒面接近"]), "高空槽接近 → 鋒面接近")
         self.assertEqual(briefing.stage_headline(["高空槽接近", "回暖", "鋒面通過", "東北季風影響", "東北季風減弱、回暖"]),
@@ -410,6 +462,12 @@ class BriefingTest(unittest.TestCase):
         self.assertIn("低層鋒面", text)
         self.assertIn("各模式的降雨機率差很多", text)
 
+    def test_trough_passage_without_rain_does_not_mention_a_rainy_period(self):
+        watch = lambda forecast: next(t for t in briefing.watch_points(forecast, self.upper, []) if "槽線目前估計" in t)
+        self.assertIn("降雨的時段會跟著移動", watch(self.forecast))
+        dry = [analysis.DayForecast(**{**fc.__dict__, "pop": 0.1}) for fc in self.forecast]
+        self.assertIn("天氣轉變的時間會跟著移動", watch(dry))
+
     def test_confidence_has_five_levels_with_reasons(self):
         self.assertEqual([analysis.confidence_label(s) for s in (90, 70, 55, 40, 10)], ["高", "中高", "中", "中低", "低"])
         shaky = self.forecast[2]  # 11/14
@@ -435,7 +493,7 @@ class BriefingTest(unittest.TestCase):
 
     def test_island_summary_does_not_let_the_south_outvote_the_north(self):
         # 第三天東北季風:迎風的台北、花蓮有雨,背風的中南部三個地點不下——多數決會說「穩定」
-        text = briefing.island_summary(self.island(台北=(0.1, 0.9, 0.8), 台中=(0.0, 0.7, 0.2), 高雄=(0.0, 0.6, 0.1), 枋寮=(0.0, 0.6, 0.3), 花蓮=(0.2, 0.9, 0.9)))
+        text = briefing.island_summary(self.island(台北=(0.1, 0.9, 0.8), 台中=(0.0, 0.7, 0.2), 高雄=(0.0, 0.6, 0.1), 枋寮=(0.0, 0.6, 0.2), 花蓮=(0.2, 0.9, 0.9)))
         self.assertIn("1/2(五) 各地都有雨(鋒面通過)", text)
         self.assertIn("只有部分地區有雨:北部 1/3(六),東部 1/3(六);中部、南部大致穩定", text)
         self.assertIn("1/1(四) 各地穩定", text)
@@ -448,6 +506,18 @@ class BriefingTest(unittest.TestCase):
         quiet = briefing.island_summary(self.island(台北=(0.1, 0.2, 0.2), 高雄=(0.0, 0.1, 0.1)))
         self.assertEqual(quiet, "這一週各地都沒有明顯的降雨系統,天氣穩定。")
         self.assertEqual(briefing.island_summary([]), "")
+
+    def test_island_summary_does_not_call_a_place_settled_when_it_may_rain(self):
+        # 高壓籠罩的枋寮第一天有 43%:不算「有雨」,但也不能寫「穩定」
+        text = briefing.island_summary(self.island(台北=(1.0, 0.8, 0.7), 台中=(0.9, 0.1, 0.2), 枋寮=(0.43, 0.0, 0.0)))
+        self.assertTrue(text.endswith(";南部雨比較少。"), text)
+        text = briefing.island_summary(self.island(台北=(1.0, 0.8, 0.7), 台中=(0.1, 0.1, 0.2), 枋寮=(0.43, 0.0, 0.0)))
+        self.assertTrue(text.endswith(";中部大致穩定,南部雨比較少。"), text)
+        text = briefing.island_summary(self.island(台北=(0.43, 0.9, 0.1), 枋寮=(0.1, 0.8, 0.1)))
+        self.assertIn("1/1(四) 各地降雨機率都不到五成", text)
+        self.assertIn("1/3(六) 各地穩定", text)
+        text = briefing.island_summary(self.island(台北=(0.43, 0.2, 0.1), 枋寮=(0.1, 0.1, 0.1)))
+        self.assertEqual(text, "這一週各地都沒有明顯的降雨系統,降雨機率都不到五成。")
 
     def test_regions_follow_the_forecast_report(self):
         where = lambda name: briefing.region(*client.KNOWN_PLACES[name])
@@ -956,6 +1026,18 @@ class RealUpperDataTest(unittest.TestCase):
             self.assertIn(f":{seen}(500 hPa 脊線上)。", line(0.45))
             self.assertIn(f":{seen}(500 hPa 脊線上);但系集降雨機率 80%", line(0.8))
 
+    def test_shallow_moisture_wording_follows_the_expected_rain(self):
+        fc = analysis.daily_forecast(load_surface(), 7)[0]
+        row = upper.UpperDay(fc.day, regime="槽線過境", rh850=85.0, rh700=30.0)
+        upper._assess(row)
+        line = lambda pop, mm: report.upper_impact([row], [analysis.DayForecast(**{
+            **fc.__dict__, "pop": pop, "precip": analysis.Spread(0, mm, mm * 2, 0, mm)})])[-1].split(":", 1)[1]
+        self.assertTrue(line(0.03, 0).startswith("有舉升,但水氣只在低層、中層乾燥,不太會下雨("), line(0.03, 0))
+        self.assertIn("降雨以淺層為主、雨量有限", line(0.9, 3))
+        self.assertIn(";降雨機率雖有 90%,雨量不大(中位數 3 mm)", line(0.9, 3))
+        self.assertTrue(line(0.9, 13).startswith("有舉升,但水氣只在低層、中層乾燥("), line(0.9, 13))
+        self.assertIn(";但系集降雨機率 90%、中位數 13 mm,比高空條件看起來更容易下雨,以系集為準", line(0.9, 13))
+
     def test_mid_level_drying_within_the_day_is_reported(self):
         day = self.rows["2026-11-15"]
         self.assertGreater(day.rh700_early, 70)
@@ -1379,7 +1461,7 @@ class PlainSummaryTest(unittest.TestCase):
 
     def test_week_summary_tells_the_story_in_order(self):
         week = self.plain.week_summary(self.forecast, self.upper)
-        self.assertEqual(week.headline, "未來一週多雨,只有11/12(四)到11/13(五)、11/17(二)比較穩定。")
+        self.assertEqual(week.headline, "未來一週多雨,只有11/12(四)到11/13(五)、11/17(二)雨比較少。")  # 11/17 還有 36%,不能叫穩定
         self.assertEqual(len(week.story), 5)  # 穩定 → 可能下雨 → 下雨 → 穩定 → 下雨
         self.assertTrue(week.story[0].startswith("11/12(四)到11/13(五)天氣穩定"))
         self.assertIn("會下雨,而且明顯變涼", week.story[-1])
@@ -1401,6 +1483,42 @@ class PlainSummaryTest(unittest.TestCase):
         self.assertEqual(mixed, "未來一週大致穩定,只有1/3(六)到1/4(日)、1/7(三)會下雨。")
         self.assertIn("多雨,只有", headline([0.9, 0.1, 0.8, 0.1, 0.9]))
         self.assertIsNone(self.plain.week_summary([]))
+        # 降雨機率 30–40% 的日子不能叫「穩定」(線上台北實際出現過:1/3、1/4 是 30%、39%)
+        self.assertEqual(headline([1.0, 0.8, 0.7, 0.97, 0.6, 0.3, 0.39]), "未來一週前壞後好:前面幾天有雨,1/6(二)起頂多有短暫陣雨。")
+        self.assertEqual(headline([0.35, 0.1, 0.5, 0.6]), "未來一週前好後壞:前面幾天頂多有短暫陣雨,1/3(六)起可能下雨。")
+        self.assertEqual(headline([0.02, 0.3, 0.89, 0.91, 0.17, 0.04, 0.32]), "未來一週只有1/3(六)到1/4(日)會下雨,其他日子頂多有短暫陣雨。")
+        self.assertEqual(headline([0.0, 0.9, 0.9, 0.8, 0.6, 0.33, 0.28]), "未來一週多雨,只有1/1(四)、1/6(二)到1/7(三)雨比較少。")
+        self.assertEqual(headline([0.1, 0.25, 0.05]), "未來一週大致穩定,只有1/2(五)可能有短暫陣雨。")
+        self.assertEqual(headline([0.35, 0.25, 0.05]), "未來一週頂多有短暫陣雨。")
+
+    def test_week_story_calls_only_dry_days_settled(self):
+        fc = self.forecast[0]
+        day = lambda i, pop: analysis.DayForecast(**{**fc.__dict__, "day": f"2026-01-0{i + 1}", "lead": i, "pop": pop})
+        story = lambda *pops: self.plain.week_summary([day(i, p) for i, p in enumerate(pops)]).story[0]
+        self.assertIn("1/2(五)天氣穩定、", story(0.1, 0.25))
+        self.assertRegex(story(0.3, 0.39), r"1/2\(五\)(多雲到晴|雲量偏多),偶爾有短暫陣雨,")
+
+    def test_reasons_do_not_contradict_the_expected_rain(self):
+        fc = self.forecast[0]
+        day = lambda pop, mm, most=0: analysis.DayForecast(**{**fc.__dict__, "pop": pop, "precip": analysis.Spread(0, mm, max(mm, most), 0, mm)})
+        high = upper.UpperDay(fc.day, regime="脊線上")
+        why = lambda up, *args: self.plain._why(up, day(*args))
+        self.assertIn("所以雨不會太大", why(high, 0.9, 3))
+        self.assertTrue(why(high, 0.9, 13).endswith("不過高空是高壓,空氣下沉,多少會抑制雨勢。"), why(high, 0.9, 13))  # 13 毫米是「明顯降雨」
+        self.assertTrue(why(high, 0.9, 3, 38).endswith("多少會抑制雨勢。"))  # 偏多時會到 38 毫米
+        self.assertIn("雨下不大", why(high, 0.5, 1))
+        self.assertTrue(why(high, 0.5, 1, 38).endswith("多少會抑制雨勢。"))
+        # 同一段不能又說不容易有雷雨、又說可能打雷
+        stormy = why(upper.UpperDay(fc.day, regime="脊線上", k=35.0), 0.9, 3)
+        self.assertIn("可能伴隨打雷", stormy)
+        self.assertNotIn("不容易有雷雨", stormy)
+        # 20–40% 的日子頂多短暫陣雨,不是「不足以下雨」「天氣平穩」
+        both = upper.UpperDay(fc.day, regime="脊線上", moisture="深厚")
+        self.assertIn("但還不足以下雨。", why(both, 0.1, 0))
+        self.assertTrue(why(both, 0.33, 0).endswith("雖然從低空到高空都很潮濕,但頂多有短暫陣雨。"), why(both, 0.33, 0))
+        quiet = upper.UpperDay(fc.day, regime="平直")
+        self.assertEqual([why(quiet, p, 0) for p in (0.1, 0.3)], ["高空沒有明顯的天氣系統,天氣平穩。", "高空沒有明顯的天氣系統,頂多有短暫陣雨。"])
+        self.assertIn("不太會下雨", self.plain._weather(analysis.DayForecast(**{**fc.__dict__, "pop": 0.18, "cloud": analysis.Spread(60, 70, 80)}), None, None))
 
     def test_week_summary_leads_the_report_and_the_pages(self):
         from weekcast import site
@@ -2485,6 +2603,64 @@ class NumberTest(unittest.TestCase):
         block, _ = site.build_place("冰點", bundle["surface"], bundle["upper"], 7, bundle["periods"], [])
         self.assertIn("0°", block)
         self.assertEqual(re.findall(r"[^\d.]-0(?:\.0)?(?![\d.]).{0,6}", block), [])
+
+
+class WordingAgreesWithRainChanceTest(unittest.TestCase):
+    """隨機產生的各種天氣裡,固定的說法都不能和同一段日子的降雨機率打架。
+
+    規則:降雨機率 30% 以上不寫「穩定」,不到 30% 不寫會下雨的話;雨勢明顯的日子不寫「雨量有限」。
+    """
+
+    RAINY = re.compile("有利(?:較大範圍的)?降[雨雪水]|降[雨雪水]零星|以層狀或地形性|可能有雷雨|只有低雲與淺層|最不穩定|[雨雪]量受限|降水量受限")
+    LITTLE = re.compile("量受限|量有限|量不大|不會太大|下不大|零星")
+    STRONG = ("大雨", "明顯降雨", "大雪", "明顯降雪", "明顯雨雪")
+
+    @staticmethod
+    def settled(text):
+        return "穩定" in re.sub("不(?:太)?穩定|穩定度", "", text)
+
+    def test_every_generated_sentence(self):
+        from tests import i18n_scenarios
+        from weekcast import plain
+
+        checked = 0
+        for case in i18n_scenarios.cases(250, seed=5):
+            days, brief = {fc.day: fc for fc in case.forecast}, case.brief
+            pops = [fc.pop for fc in case.forecast]
+            texts = [(fc.pop, fc.pop, fc.sky in self.STRONG, line.split(":", 1)[1]) for line in report.upper_impact(case.upper_days or [], case.forecast)
+                     if (fc := next((f for f in case.forecast if line.startswith(briefing.label(f.day) + ":")), None))]
+            texts = [(low, high, strong, re.sub("[^。]*迎風面易有[^。]*。|[^。]*有[雨雪或]+時[^。]*。|若有[雨雪或]+是", "", t)) for low, high, strong, t in texts]
+            texts += [(pops[0], pops[0], False, meaning) for _, _, meaning in brief.current]
+            for stage in brief.stages:
+                strong = any(days[d].sky in self.STRONG for d in stage.days)
+                texts += [(*stage.pop, strong, text) for text in [stage.coupling, *(t for _, t in stage.rationale)]]
+                texts += [(*stage.pop, False, stage.plain)] if "→" not in stage.headline else []
+            for low, high, strong, text in texts:
+                checked += 1
+                said = f"{low:.0%}–{high:.0%}:{text}"
+                if high >= analysis.SETTLED:
+                    self.assertFalse(self.settled(text), said)
+                elif "以系集為準" not in text and "留意之後上修" not in text:
+                    self.assertIsNone(self.RAINY.search(text), said)
+                if strong and "零星" in text or strong and low == high:
+                    self.assertIsNone(self.LITTLE.search(text), said)
+            week = plain.week_summary(case.forecast, case.upper_days)
+            if max(pops) >= analysis.SETTLED:
+                self.assertNotIn("所以天氣穩定", week.cause)
+                self.assertNotIn("天氣穩定", week.headline)
+            if any(fc.sky in self.STRONG for fc in case.forecast):
+                self.assertNotRegex(week.cause, "帶來的小[雨雪]")
+            for text in week.story:
+                named = [i for i, fc in enumerate(case.forecast) if briefing.label(fc.day) in text]
+                highest = max(fc.pop for fc in case.forecast[named[0] : named[-1] + 1])
+                self.assertFalse(highest >= analysis.SETTLED and "天氣穩定" in text, f"{highest:.0%}:{text}")
+            for fc, day in zip(case.forecast, plain.plain_days(case.forecast, case.upper_days, case.period_list)):
+                said = f"{fc.pop:.0%} {fc.sky}:{day.weather}{day.why}"
+                checked += 1
+                self.assertFalse(fc.pop >= 0.2 and re.search("平穩|還不足以下", day.why), said)
+                self.assertFalse(fc.sky in self.STRONG and self.LITTLE.search(day.why), said)
+                self.assertFalse("不容易有雷雨" in day.why and "伴隨打雷" in day.why, said)
+        self.assertGreater(checked, 5000)
 
 
 class I18nTest(unittest.TestCase):
