@@ -80,8 +80,8 @@ G["prain"] = [
      "Mostly dry, but a brief shower is possible ({p} chance)",
      "おおむね雨は降りませんが、一時的なにわか雨の可能性があります(確率{p})"),
     ("天氣晴朗", "Sunny", "晴れるでしょう"),
-    ("多雲,不會下雨", "Cloudy but dry", "曇りで、雨は降らないでしょう"),
-    ("陰天,但不會下雨", "Overcast but dry", "どんよりした曇り空ですが、雨は降らないでしょう"),
+    ("多雲,不太會下雨", "Cloudy, but rain is unlikely", "曇りで、雨はほとんど降らないでしょう"),
+    ("陰天,但不太會下雨", "Overcast, but rain is unlikely", "どんよりした曇り空ですが、雨はほとんど降らないでしょう"),
 ]
 G["pwhen"] = [
     ("幾乎整天都可能下", "possibly on and off all day", "ほぼ一日中降る可能性があります"),
@@ -124,6 +124,7 @@ G["seg"] = [
     ("會下雨", "rain", "雨"),
     ("雲多、可能下雨", "cloudy with a chance of rain", "雲が多く雨の可能性あり"),
     ("天氣穩定、{s=g:segsky},{r=g:segshow}", "settled, {s}, {r}", "安定した天気で{s}、{r}"),
+    ("{s=g:segsky},{r=g:segshow}", "{s}, {r}", "{s}、{r}"),
 ]
 G["segsky"] = [("多雲到晴", "cloudy to sunny", "曇りから晴れ"), ("雲量偏多", "rather cloudy", "雲が多め")]
 G["segshow"] = [("偶爾有短暫陣雨", "with an occasional brief shower", "ときどき一時的なにわか雨"), ("不太會下雨", "mostly dry", "雨はほとんど降らない")]
@@ -137,6 +138,7 @@ G["cause"] = [
     ("下雨的日子多半是低雲帶來的小雨,不是大範圍的強降雨", "most of the rain will be light rain from low clouds, not widespread heavy rain",
      "雨の日も多くは低い雲による弱い雨で、広い範囲の強い雨ではありません"),
     ("高空的空氣多半在下沉,所以天氣穩定", "the air aloft is mostly sinking, which keeps the weather settled", "上空は下降気流の日が多く、天気は安定します"),
+    ("高空的空氣多半在下沉,所以多數日子天氣穩定", "the air aloft is mostly sinking, which keeps most days settled", "上空は下降気流の日が多く、多くの日は天気が安定します"),
 ]
 G["wwatch"] = [
     ("{s=sps}雨勢可能較大", "heavier rain possible on {s}", "{s}は雨が強まるおそれがあります"),
@@ -153,7 +155,9 @@ G["wwatch"] = [
 
 G["r500"] = [
     (",在 588 線(5880 m)以內,下沉、穩定、偏暖", "; inside the 588 line (5880 m): sinking, stable and warm", "。588線(5880 m)の内側で、下降気流・安定・暖かめ"),
+    (",在 588 線(5880 m)以內,下沉、偏暖", "; inside the 588 line (5880 m): sinking and warm", "。588線(5880 m)の内側で、下降気流・暖かめ"),
     (",槽前氣流上升、有利降雨", "; rising air ahead of the trough favours rain", "。気圧の谷の前面で上昇気流となり、雨が降りやすい"),
+    (",槽前氣流上升,但不太會下雨", "; the air rises ahead of the trough, but rain is unlikely", "。気圧の谷の前面で上昇気流となるが、雨はほとんど降らない見込み"),
 ]
 G["adv850"] = [
     (",暖平流({r=r:} °C/日),增溫並有利上升", ", warm advection ({r} °C/day): warming and favouring ascent", "、暖気移流({r} °C/日):昇温し上昇に有利"),
@@ -182,7 +186,9 @@ G["div250"] = [
 ]
 G["unst"] = [
     (",大氣不穩定、可能有雷雨", "; the atmosphere is unstable, so thunderstorms are possible", "。大気が不安定で雷雨の可能性"),
+    (",大氣不穩定,但不太會下雨", "; the atmosphere is unstable, but rain is unlikely", "。大気は不安定だが、雨はほとんど降らない見込み"),
     (",不穩定度不高,以層狀或地形性降雨為主", "; instability is low, so rain would be mainly stratiform or orographic", "。不安定度は低く、層状性または地形性の雨が主体"),
+    (",不穩定度不高", "; instability is low", "。不安定度は低い"),
 ]
 
 # --------------------------------------------------------------------------- #
@@ -208,6 +214,12 @@ G["verdict"] = [
     ("有舉升,但水氣只在低層、中層乾燥,降雨以淺層為主、雨量有限",
      "lift is present, but moisture is confined to low levels and the mid-levels are dry, so rain would be shallow and limited",
      "上昇の条件はあるが水蒸気は下層のみで中層は乾燥、雨は浅く量は限られる"),
+    ("有舉升,但水氣只在低層、中層乾燥,不太會下雨",
+     "lift is present, but moisture is confined to low levels and the mid-levels are dry, so rain is unlikely",
+     "上昇の条件はあるが水蒸気は下層のみで中層は乾燥、雨はほとんど降らない見込み"),
+    ("有舉升,但水氣只在低層、中層乾燥", "lift is present, but moisture is confined to low levels and the mid-levels are dry",
+     "上昇の条件はあるが水蒸気は下層のみで中層は乾燥"),
+    ("水氣只在低層、中層乾燥", "moisture is confined to low levels and the mid-levels are dry", "水蒸気は下層のみで中層は乾燥"),
     ("水氣只在低層、中層乾燥,若有雨是低雲的淺層降雨,雨量有限",
      "moisture is confined to low levels and the mid-levels are dry, so any rain would be light, shallow rain from low clouds",
      "水蒸気は下層のみで中層は乾燥、降っても低い雲からの浅い雨で量は限られる"),
@@ -254,6 +266,12 @@ G["vsens"] = [
      "。降水確率は{p}あるが、雨量は少ない(中央値{n})"),
     (";降雪機率雖有 {p=p},雪量不大(中位數 {n=r: cm})", "; although the snow chance is {p}, amounts are small (median {n})",
      "。降水確率は{p}あるが、雪の量は少ない(中央値{n})"),
+    (";但系集降雨機率 {p=p}、中位數 {n=r: mm},比高空條件看起來更容易下雨,以系集為準",
+     "; but the ensemble gives a {p} rain chance and a median of {n}: wetter than the upper air suggests, so go with the ensemble",
+     "。ただしアンサンブルの降水確率は{p}、中央値は{n}で、上空の条件から見るより降りやすい。アンサンブルを優先"),
+    (";但系集降雪機率 {p=p}、中位數 {n=r: cm},比高空條件看起來更容易下雪,以系集為準",
+     "; but the ensemble gives a {p} snow chance and a median of {n}: snowier than the upper air suggests, so go with the ensemble",
+     "。ただしアンサンブルの降水確率は{p}、降雪量の中央値は{n}で、上空の条件から見るより降りやすい。アンサンブルを優先"),
     (";但系集降雨機率 {p=p},雨應來自低層或地形,高空並不支持",
      "; but the ensemble rain chance is {p}, so the rain must come from low-level or terrain effects — the upper air doesn't support it",
      "。ただしアンサンブルの降水確率は{p}で、雨は下層や地形によるもの。上空の条件は支持していない"),
@@ -295,6 +313,8 @@ G["sig"] = [
      "500 hPa 高度が{n} m低下、上空の気圧の谷が接近し天気は不安定に"),
     ("500 hPa 高度上升 {n=n} m,高空脊建立,天氣趨於穩定", "500 hPa heights rise {n} m: an upper ridge building, turning settled",
      "500 hPa 高度が{n} m上昇、上空の尾根が張り出し天気は安定へ"),
+    ("500 hPa 高度下降 {n=n} m,高空槽接近", "500 hPa heights fall {n} m: an upper trough approaching", "500 hPa 高度が{n} m低下、上空の気圧の谷が接近"),
+    ("500 hPa 高度上升 {n=n} m,高空脊建立", "500 hPa heights rise {n} m: an upper ridge building", "500 hPa 高度が{n} m上昇、上空の尾根が張り出す"),
     ("{p=p} 的成員氣壓低於 {n=n} hPa,{w=g:lowwarn}", "{p} of members drop below {n} hPa: {w}", "{p}のメンバーで気圧が{n} hPaを下回る。{w}"),
 ]
 
@@ -312,6 +332,7 @@ G["s"] = [
     ("不過{b=gl:block:;},所以雨不會太大,也不容易有雷雨。", "However, {b|; }, so the rain won't be heavy and thunderstorms are unlikely.",
      "ただし、{b|うえ、}ため、雨はそれほど強くならず、雷雨も起きにくいでしょう。"),
     ("不過{b=gl:block:;},所以雨不會太大。", "However, {b|; }, so the rain won't be heavy.", "ただし、{b|うえ、}ため、雨はそれほど強くならないでしょう。"),
+    ("不過{b=gl:block:;},多少會抑制雨勢。", "However, {b|; }, which should hold the rain back somewhat.", "ただし、{b|うえ、}ため、雨はいくらか抑えられるでしょう。"),
     ("有機會下雨,因為{h=gl:help:;};但{b=gl:block:;},所以不一定下得起來。", "Rain is possible because {h|; }; but {b|; }, so it may not actually rain.",
      "{h|うえ、}ため、雨の可能性があります。ただし、{b|うえ、}ため、実際に降るとは限りません。"),
     ("有機會下雨,因為{h=gl:help:;}。", "Rain is possible because {h|; }.", "{h|うえ、}ため、雨の可能性があります。"),
@@ -321,13 +342,18 @@ G["s"] = [
     ("{r=g:wresult},因為{b=gl:block:;},雲不容易發展。", "{r} because {b|; }, which keeps clouds from developing.",
      "{b|うえ、}ため雲が発達しにくく、{r}。"),
     ("雖然{h=gl:help:;},但還不足以下雨。", "{h|; }, but that isn't enough to produce rain.", "{h|うえ、}ものの、雨を降らせるほどではありません。"),
+    ("雖然{h=gl:help:;},但頂多有短暫陣雨。", "{h|; }, but at most there will be brief showers.", "{h|うえ、}ものの、降っても一時的なにわか雨程度でしょう。"),
     ("雖然{h=gl:help:;},但{y=g:wreason},所以{r=g:wres2}。", "{h|; }, but {y}, so {r}.", "{h|うえ、}ものの、{y}ため、{r}。"),
     ("高空沒有明顯的天氣系統,天氣平穩。", "There is no clear weather system aloft, so conditions stay calm.", "上空に目立った気象システムがなく、穏やかな天気でしょう。"),
+    ("高空沒有明顯的天氣系統,頂多有短暫陣雨。", "There is no clear weather system aloft, with brief showers at most.", "上空に目立った気象システムがなく、降っても一時的なにわか雨程度でしょう。"),
     ("大氣不穩定,下雨時可能伴隨打雷。", "The atmosphere is unstable, so rain may come with thunder.", "大気が不安定で、雨の際は雷を伴うおそれがあります。"),
     ("靠近地面有一波冷空氣移入,所以氣溫下降。", "A wave of cold air is moving in near the ground, so temperatures drop.", "地上付近に寒気が流れ込むため、気温が下がります。"),
     ("低空有較冷的空氣移入。", "Colder air is moving in at low levels.", "低い所に冷たい空気が流れ込みます。"),
     # ---- 白話總結:整週 ----
     ("未來一週天氣穩定,幾乎不會下雨。", "A settled week ahead, with almost no rain.", "この先1週間は安定した天気で、雨はほとんど降らないでしょう。"),
+    ("未來一週大致穩定,只有{s=sps}可能有短暫陣雨。", "Mostly settled this week; brief showers are possible only on {s}.",
+     "この先1週間はおおむね安定し、一時的なにわか雨の可能性があるのは{s}だけでしょう。"),
+    ("未來一週頂多有短暫陣雨。", "Brief showers at most in the week ahead.", "この先1週間は、降っても一時的なにわか雨程度でしょう。"),
     ("未來一週幾乎天天都會下雨。", "Rain almost every day in the week ahead.", "この先1週間はほぼ毎日雨が降るでしょう。"),
     ("未來一週前好後壞:前面幾天穩定,{d=d}起轉為有雨。", "Fine first, then wet: settled for the first few days, turning rainy from {d}.",
      "前半は安定、後半は崩れる見込み:はじめの数日は安定し、{d}から雨になるでしょう。"),
@@ -337,9 +363,20 @@ G["s"] = [
      "前半はやや不安定、後半は回復の見込み:はじめの数日は雨の可能性があり、{d}から安定するでしょう。"),
     ("未來一週前壞後好:前面幾天有雨,{d=d}起轉為穩定。", "Wet first, then fine: rain for the first few days, settling down from {d}.",
      "前半は雨、後半は回復の見込み:はじめの数日は雨で、{d}から安定するでしょう。"),
+    ("未來一週前好後壞:前面幾天頂多有短暫陣雨,{d=d}起轉為有雨。", "Drier first, then wet: brief showers at most for the first few days, turning rainy from {d}.",
+     "前半は雨が少なく、後半は崩れる見込み:はじめの数日は降っても一時的なにわか雨程度で、{d}から雨になるでしょう。"),
+    ("未來一週前好後壞:前面幾天頂多有短暫陣雨,{d=d}起可能下雨。", "Drier first, then less settled: brief showers at most for the first few days, with rain possible from {d}.",
+     "前半は雨が少なく、後半はやや崩れる見込み:はじめの数日は降っても一時的なにわか雨程度で、{d}から雨の可能性があります。"),
+    ("未來一週前壞後好:前面幾天可能下雨,{d=d}起頂多有短暫陣雨。", "Less settled first, then drier: rain is possible for the first few days, then brief showers at most from {d}.",
+     "前半はやや不安定、後半は回復の見込み:はじめの数日は雨の可能性があり、{d}からは降っても一時的なにわか雨程度でしょう。"),
+    ("未來一週前壞後好:前面幾天有雨,{d=d}起頂多有短暫陣雨。", "Wet first, then drier: rain for the first few days, then brief showers at most from {d}.",
+     "前半は雨、後半は回復の見込み:はじめの数日は雨で、{d}からは降っても一時的なにわか雨程度でしょう。"),
     ("未來一週天氣都不穩定,{s=sps}最容易下雨。", "Unsettled all week; rain is most likely on {s}.", "この先1週間は不安定な天気が続き、特に{s}は雨が降りやすいでしょう。"),
     ("未來一週天氣都不太穩定,每天都可能下雨。", "Somewhat unsettled all week, with a chance of rain every day.", "この先1週間はやや不安定で、毎日雨の可能性があります。"),
     ("未來一週大致穩定,只有{s=sps}{x=g:willmay}下雨。", "Mostly settled this week; rain {x} only on {s}.", "この先1週間はおおむね安定し、雨が{x}のは{s}だけでしょう。"),
+    ("未來一週只有{s=sps}{x=g:willmay}下雨,其他日子頂多有短暫陣雨。", "Rain {x} only on {s} this week, with brief showers at most on the other days.",
+     "この先1週間で雨が{x}のは{s}だけで、ほかの日は降っても一時的なにわか雨程度でしょう。"),
+    ("未來一週多雨,只有{s=sps}雨比較少。", "A wet week, with less rain only on {s}.", "この先1週間は雨が多く、雨が比較的少ないのは{s}だけでしょう。"),
     ("未來一週多雨,只有{s=sps}比較穩定。", "A wet week, with only {s} more settled.", "この先1週間は雨が多く、比較的安定するのは{s}だけでしょう。"),
     ("[{nx=f}接著 ]{s=sp}{w=g:seg}[{c=g:segchg}],白天約 {t=g:trange} 度。", "[{nx}Then ]{s}: {w}[{c}]; daytime highs around {t}°C.",
      "[{nx}続いて]{s}:{w}[{c}]。日中は約{t}度。"),
@@ -383,6 +420,9 @@ G["s"] = [
     ("500 hPa 槽線目前估計在 {w=g:when500}通過;提早或延後,降雨的時段會跟著移動。",
      "The 500 hPa trough is currently expected to pass {w}; if it comes earlier or later, the rainy period shifts with it.",
      "500 hPa の気圧の谷は現時点で{w}に通過する見込み。早まったり遅れたりすると、雨の時間帯もずれます。"),
+    ("500 hPa 槽線目前估計在 {w=g:when500}通過;提早或延後,天氣轉變的時間會跟著移動。",
+     "The 500 hPa trough is currently expected to pass {w}; if it comes earlier or later, the change in the weather shifts with it.",
+     "500 hPa の気圧の谷は現時点で{w}に通過する見込み。早まったり遅れたりすると、天気の変わり目もずれます。"),
     ("低層鋒面目前估計在 {d=d} {a=n}–{b=n} 時之間通過(誤差 6–12 小時);之後的降溫幅度取決於冷空氣有多厚。",
      "The low-level front is currently expected to pass on {d} between {a}:00 and {b}:00 (±6–12 h); how much it cools afterwards depends on how deep the cold air is.",
      "下層の前線は現時点で{d} {a}〜{b}時に通過する見込み(誤差6〜12時間)。その後の冷え込みの程度は寒気の厚さ次第です。"),

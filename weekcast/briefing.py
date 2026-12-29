@@ -18,9 +18,9 @@ from dataclasses import dataclass, field
 from datetime import date
 
 from . import precip as pt
-from .analysis import change_thresholds, DayForecast, DayPattern, Signal, confidence_label, confidence_reasons
+from .analysis import SETTLED, DayForecast, DayPattern, Signal, change_thresholds, confidence_label, confidence_reasons
 from .fmt import num, span
-from .plain import SETTLED, system_words
+from .plain import WET, sizable, system_words
 from .upper import LIFT_RANGE, PWAT_RICH, SUBTROPICAL_HIGH, UpperDay, _turn, compass, trough_passage
 
 STABLE = {"ridge", "warm", "quiet"}  # 其餘(trough / front / cold / wet / low)是會帶來降雨的天氣系統
@@ -143,7 +143,7 @@ def day_roles(
             south = "偏南風回暖" if latitude >= 0 else "偏北風回暖"
             role = ("warm", south if _from_south(dir925, latitude) else "回暖")
         elif "ridge" in seen:
-            role = ("ridge", "高壓脊建立")
+            role = ("ridge", "高壓脊建立" if fc.pop < SETTLED else "高壓脊建立、水氣偏多")
         else:
             role = ("quiet", "天氣穩定" if fc.pop < SETTLED else pt.say("沒有明顯天氣系統,局部短暫雨", fc.form))
         if role[0] in ("front", "cold"):
@@ -208,11 +208,16 @@ def _weather(days: list[DayForecast]) -> str:
     return seen[0] if len(seen) == 1 else f"{seen[0]}轉{seen[-1]}" if len(seen) == 2 else "、".join(seen[:3])
 
 
-def _rationale(rows: list[UpperDay], southern: bool, wettest: float = 1.0, form: str = pt.RAIN) -> tuple[list[tuple[str, str]], str]:
-    """一個時段的預報理由:500 → 850 → 250 hPa → 水氣,再做垂直結構檢查。"""
+def _rationale(rows: list[UpperDay], southern: bool, wettest: float = 1.0, form: str = pt.RAIN, heavy: bool = False) -> tuple[list[tuple[str, str]], str]:
+    """一個時段的預報理由:500 → 850 → 250 hPa → 水氣,再做垂直結構檢查。
+
+    wettest 是這段日子最高的降雨機率,heavy 是有沒有雨勢明顯的日子。各層的條件不一定和系集的
+    降雨預報一致,對不上時要說出結果是哪一邊,不能一句說有利降雨、旁邊的機率卻只有一成。
+    """
     if not rows:
         return [], ""
     out = []
+    dry = wettest < SETTLED
     regimes = list(dict.fromkeys(r.regime for r in rows if r.regime))
     text = "、".join(regimes) or "型態不明"
     troughs = [r.trough for r in rows if r.regime == "槽前" and r.trough is not None]
@@ -222,9 +227,9 @@ def _rationale(rows: list[UpperDay], southern: bool, wettest: float = 1.0, form:
     if heights:
         text += f",高度 {_range(heights, ' m')}"
         if min(heights) >= SUBTROPICAL_HIGH and any(r.subtropical_high for r in rows):
-            text += ",在 588 線(5880 m)以內,下沉、穩定、偏暖"
+            text += ",在 588 線(5880 m)以內,下沉、" + ("穩定、" if dry else "") + "偏暖"
         elif max(heights) < SUBTROPICAL_HIGH and any(r.regime in ("槽前", "槽線過境") for r in rows):
-            text += ",槽前氣流上升、有利降雨"
+            text += ",槽前氣流上升" + (",但不太會下雨" if dry else "、有利降雨")
     out.append(("500 hPa", text + "。"))
 
     winds = list(dict.fromkeys(compass(r.dir850) for r in rows if r.dir850 is not None))
@@ -282,23 +287,30 @@ def _rationale(rows: list[UpperDay], southern: bool, wettest: float = 1.0, form:
     cape = [r.cape for r in rows if r.cape is not None]
     if cape:
         text += f"、CAPE 最大 {max(cape):.0f} J/kg"
-    text += ",大氣不穩定、可能有雷雨" if any(r.unstable for r in rows) else ",不穩定度不高,以層狀或地形性降雨為主" if k else ""
+    if any(r.unstable for r in rows):
+        text += ",大氣不穩定,但不太會下雨" if dry else ",大氣不穩定、可能有雷雨"
+    elif k:
+        text += ",不穩定度不高" + ("" if dry else ",以層狀或地形性降雨為主")
     out.append(("水氣與不穩定", text + "。"))
 
     low = any(r.shift is not None or (r.tadv850 is not None and r.tadv850 >= 1.5) for r in rows)
     high = any(r.regime == "槽線過境" or (r.regime == "槽前" and r.trough is not None and -LIFT_RANGE <= r.trough < 0) or (r.div250 is not None and r.div250 >= 0.3) for r in rows)
     deep = any(r.moisture == "深厚" for r in rows)
     shallow = all(r.moisture in ("淺層", "乾燥") for r in rows)
-    if low and high:
-        coupling = "低層舉升與高層條件配合" + (",水氣也深厚,有利較大範圍的降雨。" if deep else ",但中層偏乾,雨量受限。" if shallow else "。")
-    elif low and wettest < SETTLED:
+    if low and high and dry:
+        coupling = "低層舉升與高層條件配合,但" + ("中層偏乾,不太會下雨。" if shallow else "系集的降雨機率低,以系集為準。")
+    elif low and high:
+        coupling = "低層舉升與高層條件配合" + (",水氣也深厚,有利較大範圍的降雨。" if deep else ",但中層偏乾,雨量受限。" if shallow and not heavy else "。")
+    elif low and dry:
         coupling = "只有低層的弱舉升、高層不配合,不足以造成降雨,天氣穩定。"
     elif low:
         coupling = "低層有舉升、高層不配合,降雨以淺層或地形性為主,集中在迎風面。"
+    elif high and (wettest >= WET or heavy):
+        coupling = "高層有利上升,低層看不出明顯的舉升,雨多半來自高層的上升氣流或地形。"
     elif high:
-        coupling = "高層有利上升,但低層缺少舉升機制" + (",水氣也不足。" if shallow else ",降雨零星。")
+        coupling = "高層有利上升,但低層缺少舉升機制" + (",降雨零星。" if not dry else ",水氣也不足。" if shallow else ",不太會下雨。")
     else:
-        coupling = "高低層都沒有明顯的上升機制," + ("天氣穩定。" if wettest < SETTLED else "會下的話多半是低層或地形造成的雨。")
+        coupling = "高低層都沒有明顯的上升機制," + ("天氣穩定。" if dry else "會下的話多半是低層或地形造成的雨。")
     return [(level, pt.say(text, form)) for level, text in out], pt.say(coupling, form)
 
 
@@ -367,6 +379,7 @@ def _features(forecast: list[DayForecast], roles: list[DayRole], patterns: list[
 
 
 _QUIET = ("天氣穩定", "沒有明顯天氣系統")
+_DRY_HIGHS = ("副熱帶高壓籠罩", "高壓脊籠罩", "高壓脊建立")
 # 同一段裡同時出現時,只留後者(它已經涵蓋前者)
 _COVERED = (
     ("東北季風影響", ("東北季風增強", "鋒面通過、東北季風增強")),
@@ -380,8 +393,10 @@ def stage_headline(systems: list[str]) -> str:
     """一段日子的標題:依時間順序列出主要的天氣系統,拿掉被涵蓋或不重要的。"""
     names = list(dict.fromkeys(systems))
     quiet, moist = lambda n: n.startswith(_QUIET), lambda n: n.startswith("水氣偏多")  # 下雪時是「水氣偏多、有雪」
+    # 其他日子都是「天氣穩定」的高壓時,「局部短暫雨」不能拿掉,不然整段看起來都不會下雨
+    showers = [n for n in names if n.startswith("沒有明顯天氣系統")] if all(quiet(n) or n in _DRY_HIGHS for n in names) else []
     if any(not quiet(n) for n in names):
-        names = [n for n in names if not quiet(n)]
+        names = [n for n in names if not quiet(n) or n in showers]
     if any(not moist(n) and not quiet(n) and not n.endswith("回暖") and "高壓" not in n for n in names):
         names = [n for n in names if not moist(n)]
     for minor, majors in _COVERED:
@@ -445,6 +460,8 @@ def island_summary(places: list[dict]) -> str:
     if not places:
         return ""
     regions = {p["name"]: region(p["latitude"], p["longitude"]) for p in places}
+    chance = {p["name"]: p["pops"] for p in places}
+    settled = lambda names, when: all(chance[n].get(d, 0.0) < SETTLED for n in names for d in when)
     days = sorted({role["day"] for p in places for role in p["roles"]})
     rainy: dict[str, list[str]] = {}  # 日期 → 有雨的地點
     systems: dict[str, list[str]] = {}  # 日期 → 有雨地點的影響系統
@@ -469,13 +486,20 @@ def island_summary(places: list[dict]) -> str:
             for area in _areas(rainy[d], regions).split("、"):
                 by_area.setdefault(area, []).append(d)
         dry = [n for n in regions if not any(n in rainy[d] for d in partial)]
+        calm = [n for n in dry if settled([n], partial)]
+        rest = [f"{_areas(calm, regions)}大致穩定"] if calm else []
+        if len(calm) < len(dry):
+            rest.append(f"{_areas([n for n in dry if n not in calm], regions)}{say('雨比較少', partial)}")
         text = ",".join(f"{area} {_dates(when)}" for area, when in sorted(by_area.items(), key=lambda item: (item[1][0], -len(item[1]))))
-        parts.append(("其餘幾天" if everywhere else "") + f"{say('只有部分地區有雨', partial)}:{text}" + (f";{_areas(dry, regions)}大致穩定" if dry else ""))
-    if nowhere:
-        parts.append(f"{_dates(nowhere)} 各地穩定")
+        parts.append(("其餘幾天" if everywhere else "") + f"{say('只有部分地區有雨', partial)}:{text}" + (";" + ",".join(rest) if rest else ""))
+    every = pt.combine((form, 1.0) for p in places for form in p.get("forms", {}).values())
     if not everywhere and not partial:
-        every = [form for p in places for form in p.get("forms", {}).values()]
-        return pt.say("這一週各地都沒有明顯的降雨系統,天氣穩定。", pt.combine((form, 1.0) for form in every))
+        return pt.say("這一週各地都沒有明顯的降雨系統," + ("天氣穩定。" if settled(regions, days) else "降雨機率都不到五成。"), every)
+    calm = [d for d in nowhere if settled(regions, [d])]
+    if calm:
+        parts.append(f"{_dates(calm)} 各地穩定")
+    if len(calm) < len(nowhere):
+        parts.append(f"{_dates([d for d in nowhere if d not in calm])} 各地{pt.say('降雨機率都不到五成', every)}")
     return "。".join(parts) + "。"
 
 
@@ -500,7 +524,7 @@ def stages(
         score = round(sum(fc.confidence for fc in days) / len(days))
         weakest = min(days, key=lambda fc: fc.confidence)
         form = pt.combine((fc.form, fc.pop) for fc in days)
-        rationale, coupling = _rationale([rows[fc.day] for fc in days if fc.day in rows], southern, max(fc.pop for fc in days), form)
+        rationale, coupling = _rationale([rows[fc.day] for fc in days if fc.day in rows], southern, max(fc.pop for fc in days), form, any(map(sizable, days)))
         headline = stage_headline([roles[i].system for i in members])
         pops: dict[str, float] = {}  # 每個系統的日子裡最高的降雨機率
         for i in members:
@@ -533,13 +557,14 @@ def stages(
 # --------------------------------------------------------------------------- #
 
 
-def current_analysis(row: UpperDay | None, patterns: list[DayPattern], southern: bool = False, form: str = pt.RAIN) -> list[tuple[str, str, str]]:
-    """預報第一天的各層狀況:(層次, 觀察重點, 對預報的意義),由地面往上。"""
-    return [(level, seen, pt.say(meaning, form)) for level, seen, meaning in _levels(row, patterns, southern)]
+def current_analysis(row: UpperDay | None, patterns: list[DayPattern], southern: bool = False, form: str = pt.RAIN, pop: float = 0.0) -> list[tuple[str, str, str]]:
+    """預報第一天的各層狀況:(層次, 觀察重點, 對預報的意義),由地面往上。pop 是這一天的降雨機率。"""
+    return [(level, seen, pt.say(meaning, form)) for level, seen, meaning in _levels(row, patterns, southern, pop < SETTLED)]
 
 
-def _levels(row: UpperDay | None, patterns: list[DayPattern], southern: bool) -> list[tuple[str, str, str]]:
+def _levels(row: UpperDay | None, patterns: list[DayPattern], southern: bool, dry: bool) -> list[tuple[str, str, str]]:
     out = []
+    below = ",雨多半來自低層或地形"  # 高空在下沉,當天卻可能下雨
     table = [p for p in patterns if p.mslp is not None]
     if table:
         now = table[0]
@@ -574,20 +599,25 @@ def _levels(row: UpperDay | None, patterns: list[DayPattern], southern: bool) ->
             meaning = f"冷平流 {row.tadv850:+.1f} °C/日,降溫、氣流下沉"
         out.append(("850 hPa", seen, meaning))
     if row.rh700 is not None:
-        meaning = "中層潮濕,雲可以發展得高" if row.rh700 >= 70 else "中層乾燥,只有低雲與淺層降雨" if row.rh700 < 55 else "中層水氣中等"
+        if row.rh700 >= 70:
+            meaning = "中層潮濕,雲可以發展得高"
+        elif row.rh700 < 55:
+            meaning = "中層乾燥," + ("雲長不高" if dry else "只有低雲與淺層降雨")
+        else:
+            meaning = "中層水氣中等"
         out.append(("700 hPa", f"濕度 {row.rh700:.0f}%", meaning))
     if row.z500 is not None:
         seen = f"{row.regime or '型態不明'},高度 {row.z500:.0f} m"
         if row.subtropical_high:
-            meaning = "在 588 線(5880 m)以內,副熱帶高壓控制,下沉、穩定"
+            meaning = "在 588 線(5880 m)以內,副熱帶高壓控制," + ("下沉、穩定" if dry else "氣流下沉" + below)
         elif row.regime == "槽前":
             meaning = "槽前吹" + ("偏北風" if southern else "偏南風") + "、氣流上升,槽線越近越容易下雨"
         elif row.regime == "槽後":
-            meaning = "槽後氣流下沉,天氣轉穩定"
+            meaning = "槽後氣流下沉" + (",天氣轉穩定" if dry else below)
         elif row.regime == "槽線過境":
-            meaning = "槽線在上空,天氣最不穩定的時候"
+            meaning = "槽線在上空," + ("但不太會下雨" if dry else "天氣最不穩定的時候")
         elif row.regime == "脊線上":
-            meaning = "脊線上氣流下沉,天氣穩定"
+            meaning = "脊線上氣流下沉" + (",天氣穩定" if dry else below)
         else:
             meaning = "氣流平直,沒有明顯的槽脊"
         out.append(("500 hPa", seen, meaning))
@@ -789,7 +819,9 @@ def watch_points(forecast: list[DayForecast], upper_days: list[UpperDay] | None,
     if passage:
         first, second = passage
         when = f"{label(first)} 當天" if first == second else f"{label(first)} 到 {label(second)} 之間"
-        out.append(pt.say(f"500 hPa 槽線目前估計在 {when}通過;提早或延後,降雨的時段會跟著移動。", form(passage)))
+        around = [i for i, fc in enumerate(forecast) if fc.day in passage]
+        wet = any(fc.pop >= SETTLED for fc in forecast[max(0, around[0] - 1) : around[-1] + 2]) if around else True
+        out.append(pt.say(f"500 hPa 槽線目前估計在 {when}通過;提早或延後,{'降雨的時段' if wet else '天氣轉變的時間'}會跟著移動。", form(passage)))
     for r in rows:
         if r.shift is not None:
             start, end = ((stamp[:10], int(stamp[11:13])) for stamp in (r.shift.start, r.shift.end))
@@ -852,7 +884,7 @@ def build(
         stages=stage_list,
         headline=headline,
         lede=lede,
-        current=current_analysis((upper_days or [None])[0], patterns, southern, forecast[0].form),
+        current=current_analysis((upper_days or [None])[0], patterns, southern, forecast[0].form, forecast[0].pop),
         models=models,
         hazards=hazard_list,
         scenarios=scenarios(forecast),

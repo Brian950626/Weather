@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import random
 import re
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 from datetime import date, datetime, timedelta, timezone
 from html.parser import HTMLParser
 
@@ -193,11 +193,25 @@ def page_strings(html: str) -> list[str]:
     return c.found
 
 
-def strings(runs: int, seed: int = 1) -> set[str]:
-    """跑 runs 個隨機情境,回傳網頁上所有含中文的文字。"""
+@dataclass
+class Case:
+    """一個隨機情境,以及程式由它產生的分析。"""
+
+    make: _Scenario  # 還要別的隨機資料(前次預報、校驗)時用
+    latitude: float
+    longitude: float
+    forecast: list[DayForecast]
+    upper_days: list[UpperDay] | None
+    period_list: list | None
+    ens: _Ens
+    signals: list
+    brief: briefing.Briefing
+
+
+def cases(runs: int, seed: int = 1):
+    """逐一產生 runs 個隨機情境。"""
     rng = random.Random(seed)
     sc = _Scenario(rng)
-    found: set[str] = set()
     for _ in range(runs):
         lat = rng.choice([25.0, 22.4, 23.9, 35.6, -33.9, 1.3, 55.7, 64.1, 45.8, 19.1, 22.6, 60.0])
         lon = rng.choice([121.5, 120.6, 139.7, 151.2, 103.8, 37.6, -21.9, 126.6, 72.9, 121.0, 0.0])
@@ -209,11 +223,35 @@ def strings(runs: int, seed: int = 1) -> set[str]:
         original = analysis.patterns
         analysis.patterns = lambda _e, _p=patterns: _p
         try:
-            signals = analysis.signals(ens)
+            signals = analysis.signals(ens, pops={fc.day: fc.pop for fc in forecast})
         finally:
             analysis.patterns = original
-        brief = briefing.build(forecast, signals, patterns, upper_days, lat, lon)
-        comparison = sc.comparison(forecast)
+        yield Case(sc, lat, lon, forecast, upper_days, period_list, ens, signals, briefing.build(forecast, signals, patterns, upper_days, lat, lon))
+
+
+PLACES = {"台北": (25.04, 121.56), "台中": (24.15, 120.67), "高雄": (22.63, 120.30), "枋寮": (22.37, 120.59), "花蓮": (23.98, 121.60)}
+
+
+def island(rng: random.Random, roles: list[briefing.DayRole]) -> list[dict]:
+    """幾個地點同一段日子的天氣系統與降雨機率,給總覽的結論用。roles 是可以挑的天氣系統。"""
+    chances = [0.0, 0.1, 0.25, 0.35, 0.45] + ([0.7, 0.95] if rng.random() < 0.7 else [])
+    form = rng.choice([precip.RAIN, precip.RAIN, precip.SNOW, precip.MIXED])
+    days = [role.day for role in roles]
+    picked = lambda day: {"day": day, "kind": (role := rng.choice(roles)).kind, "system": role.system}
+    return [
+        {"name": name, "latitude": lat, "longitude": lon, "roles": [picked(d) for d in days],
+         "pops": {d: rng.choice(chances) for d in days}, "forms": {d: form for d in days}}
+        for name, (lat, lon) in rng.sample(sorted(PLACES.items()), rng.randint(2, len(PLACES)))
+    ]
+
+
+def strings(runs: int, seed: int = 1) -> set[str]:
+    """跑 runs 個隨機情境,回傳網頁上所有含中文的文字。"""
+    found: set[str] = set()
+    for c in cases(runs, seed):
+        rng, lat, lon, forecast, upper_days, period_list = c.make.r, c.latitude, c.longitude, c.forecast, c.upper_days, c.period_list
+        ens, signals, brief = c.ens, c.signals, c.brief
+        comparison = c.make.comparison(forecast)
         week = plain.week_summary(forecast, upper_days)
         form = report.place_form(forecast)
         html = (
@@ -224,11 +262,12 @@ def strings(runs: int, seed: int = 1) -> set[str]:
             + site._synoptic_view(forecast, brief, upper_days, signals, lat < 0)
             + site._models_view(forecast, brief, ens, comparison)
             + site._risk_view(forecast, brief)
-            + site._verify_view(sc.verification(forecast), rng.random() < 0.5, form)
+            + site._verify_view(c.make.verification(forecast), rng.random() < 0.5, form)
             + site._plain_view(forecast, upper_days, period_list, lat < 0)
             + site._ribbon(forecast, brief, period_list)
             + site._numbers_help(site._ribbon_key(bool(period_list), form), "", form != precip.RAIN)
             + site._hero([asdict(f) for f in forecast], low=False, south=lat < 0, region=briefing.region(lat, lon), tz="Asia/Taipei")
         )
         found.update(page_strings(html))
+        found.add(briefing.island_summary(island(rng, brief.roles)))
     return found

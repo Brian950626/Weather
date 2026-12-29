@@ -937,7 +937,7 @@ def _ribbon_key(has_periods: bool, form: str = pt.RAIN) -> str:
             if has_periods
             else "綠色柱是降雨機率;"
         )
-        + "方格越多,信心度越高。時段的顏色:綠色是降雨系統、藍色是冷空氣、黃褐色是天氣穩定;時段名稱下方的小字是白話說明。"
+        + "方格越多,信心度越高。時段的顏色:綠色是降雨系統、藍色是冷空氣、黃褐色是高壓、回暖或沒有明顯系統;時段名稱下方的小字是白話說明。"
     )
     return f'<p class="key">{pt.say(text, _water(form))}</p>'
 
@@ -1390,7 +1390,7 @@ def build_place(
     forecast = analysis.daily_forecast(ens, days)
     if not forecast:
         raise ValueError("沒有可用的預報日")
-    signal_list = analysis.signals(ens, days)
+    signal_list = analysis.signals(ens, days, {fc.day: fc.pop for fc in forecast})
     upper_days = None
     if upper_raw:
         try:
@@ -1535,10 +1535,10 @@ ABOUT_HTML = (
     + "".join(
         f"<div>{_icon(sky)}<b>{sky}</b><span>{note}</span></div>"
         for sky, note in (
-            ("晴", "雲很少,不會下雨"),
-            ("晴時多雲", "有些雲,不會下雨"),
-            ("多雲", "雲多,不會下雨"),
-            ("陰", "整天都是雲,不會下雨"),
+            ("晴", "雲很少,不太會下雨"),
+            ("晴時多雲", "有些雲,不太會下雨"),
+            ("多雲", "雲多,不太會下雨"),
+            ("陰", "整天都是雲,不太會下雨"),
             ("晴偶陣雨", "降雨機率 20–40%,雲不多"),
             ("多雲偶雨", "降雨機率 20–40%,雲多"),
             ("可能有雨", "降雨機率 40–70%"),

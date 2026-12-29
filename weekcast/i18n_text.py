@@ -96,10 +96,10 @@ FIXED: dict[str, list[str]] = {
     "會下的降水裡,七成以上是雪": ["At least 70% of what falls is snow", "降るもののうち7割以上が雪"],
     "會下雪,而且降雪 5 公分以上;大雪也用這個圖示": ["Snowfall of 5 cm or more; also used for heavy snow", "雪で、降雪量5 cm以上。大雪もこのアイコン"],
     "雨和雪都有可能,或一天之內都會下": ["Either is possible, or both within the day", "雨と雪のどちらもありうる、または1日のうちに両方降る"],
-    "雲很少,不會下雨": ["Few clouds, no rain", "雲が少なく、雨なし"],
-    "有些雲,不會下雨": ["Some clouds, no rain", "雲がやや多いが、雨なし"],
-    "雲多,不會下雨": ["Mostly cloudy, no rain", "雲が多いが、雨なし"],
-    "整天都是雲,不會下雨": ["Cloudy all day, no rain", "一日中くもりで、雨なし"],
+    "雲很少,不太會下雨": ["Few clouds, rain unlikely", "雲が少なく、雨はほとんど降らない"],
+    "有些雲,不太會下雨": ["Some clouds, rain unlikely", "雲はややあるが、雨はほとんど降らない"],
+    "雲多,不太會下雨": ["Mostly cloudy, rain unlikely", "雲は多いが、雨はほとんど降らない"],
+    "整天都是雲,不太會下雨": ["Cloudy all day, rain unlikely", "一日中くもりで、雨はほとんど降らない"],
     "降雨機率 20–40%,雲不多": ["Rain chance 20–40%, few clouds", "降水確率20〜40%、雲は少なめ"],
     "降雨機率 20–40%,雲多": ["Rain chance 20–40%, cloudy", "降水確率20〜40%、雲が多い"],
     "降雨機率 40–70%": ["Rain chance 40–70%", "降水確率40〜70%"],
@@ -354,13 +354,13 @@ FIXED: dict[str, list[str]] = {
         "毎日の理由と備えは「やさしい解説」タブにあります。以下は気象システムごとの専門的な要約です。",
     ],
     "要注意:": ["Watch for: ", "注意:"],
-    "直條的上端是高溫、下端是低溫,各天畫在同一個刻度上;底下四根綠色小柱是凌晨、上午、下午、晚上各 6 小時的降雨機率(數字是 %),柱子裡深綠的部分是雨量達 5 毫米、需要撐傘的機率;方格越多,信心度越高。時段的顏色:綠色是降雨系統、藍色是冷空氣、黃褐色是天氣穩定;時段名稱下方的小字是白話說明。": [
-        "The top of each bar is the high and the bottom the low, all on the same scale. The four small green bars below are the rain chances (%) for overnight, morning, afternoon and evening; the dark green part is the chance of 5 mm or more, enough to need an umbrella. More squares mean higher confidence. Period colours: green is a rain system, blue is cold air, tan is settled weather; the small text under each period name explains it in plain words.",
-        "棒の上端が最高気温、下端が最低気温で、すべての日を同じ目盛りで描いています。下の4本の小さな緑の棒は未明・午前・午後・夜それぞれ6時間の降水確率(数字は%)で、濃い緑の部分は傘が必要な5 mm以上になる確率です。マスが多いほど信頼度が高いことを示します。期間の色は、緑が雨をもたらすシステム、青が寒気、黄土色が安定した天気です。期間名の下の小さな文字はやさしい説明です。",
+    "直條的上端是高溫、下端是低溫,各天畫在同一個刻度上;底下四根綠色小柱是凌晨、上午、下午、晚上各 6 小時的降雨機率(數字是 %),柱子裡深綠的部分是雨量達 5 毫米、需要撐傘的機率;方格越多,信心度越高。時段的顏色:綠色是降雨系統、藍色是冷空氣、黃褐色是高壓、回暖或沒有明顯系統;時段名稱下方的小字是白話說明。": [
+        "The top of each bar is the high and the bottom the low, all on the same scale. The four small green bars below are the rain chances (%) for overnight, morning, afternoon and evening; the dark green part is the chance of 5 mm or more, enough to need an umbrella. More squares mean higher confidence. Period colours: green is a rain system, blue is cold air, tan is high pressure, warming or no clear system; the small text under each period name explains it in plain words.",
+        "棒の上端が最高気温、下端が最低気温で、すべての日を同じ目盛りで描いています。下の4本の小さな緑の棒は未明・午前・午後・夜それぞれ6時間の降水確率(数字は%)で、濃い緑の部分は傘が必要な5 mm以上になる確率です。マスが多いほど信頼度が高いことを示します。期間の色は、緑が雨をもたらすシステム、青が寒気、黄土色が高気圧や昇温、または目立ったシステムのない期間です。期間名の下の小さな文字はやさしい説明です。",
     ],
-    "直條的上端是高溫、下端是低溫,各天畫在同一個刻度上;綠色柱是降雨機率;方格越多,信心度越高。時段的顏色:綠色是降雨系統、藍色是冷空氣、黃褐色是天氣穩定;時段名稱下方的小字是白話說明。": [
-        "The top of each bar is the high and the bottom the low, all on the same scale. The green bar is the rain chance. More squares mean higher confidence. Period colours: green is a rain system, blue is cold air, tan is settled weather; the small text under each period name explains it in plain words.",
-        "棒の上端が最高気温、下端が最低気温で、すべての日を同じ目盛りで描いています。緑の棒は降水確率です。マスが多いほど信頼度が高いことを示します。期間の色は、緑が雨をもたらすシステム、青が寒気、黄土色が安定した天気です。期間名の下の小さな文字はやさしい説明です。",
+    "直條的上端是高溫、下端是低溫,各天畫在同一個刻度上;綠色柱是降雨機率;方格越多,信心度越高。時段的顏色:綠色是降雨系統、藍色是冷空氣、黃褐色是高壓、回暖或沒有明顯系統;時段名稱下方的小字是白話說明。": [
+        "The top of each bar is the high and the bottom the low, all on the same scale. The green bar is the rain chance. More squares mean higher confidence. Period colours: green is a rain system, blue is cold air, tan is high pressure, warming or no clear system; the small text under each period name explains it in plain words.",
+        "棒の上端が最高気温、下端が最低気温で、すべての日を同じ目盛りで描いています。緑の棒は降水確率です。マスが多いほど信頼度が高いことを示します。期間の色は、緑が雨をもたらすシステム、青が寒気、黄土色が高気圧や昇温、または目立ったシステムのない期間です。期間名の下の小さな文字はやさしい説明です。",
     ],
     # 逐日與時段
     "凌晨 00–06": ["Overnight 00–06", "未明 00-06"],
@@ -427,13 +427,20 @@ FIXED: dict[str, list[str]] = {
     "溫度平流不明顯": ["No notable temperature advection", "温度移流は目立たない"],
     "中層潮濕,雲可以發展得高": ["Moist mid levels: clouds can grow tall", "中層が湿っており、雲が高く発達できる"],
     "中層乾燥,只有低雲與淺層降雨": ["Dry mid levels: only low cloud and shallow rain", "中層が乾燥しており、低い雲と浅い雨のみ"],
+    "中層乾燥,雲長不高": ["Dry mid levels: clouds stay shallow", "中層が乾燥しており、雲は高く発達しない"],
     "中層水氣中等": ["Moderate mid-level moisture", "中層の水蒸気は中程度"],
     "在 588 線(5880 m)以內,副熱帶高壓控制,下沉、穩定": ["Inside the 5880 m line: subtropical high in control, sinking and settled", "5880 m 線の内側:亜熱帯高気圧の支配下で下降気流、安定"],
+    "在 588 線(5880 m)以內,副熱帶高壓控制,氣流下沉,雨多半來自低層或地形": [
+        "Inside the 5880 m line: subtropical high in control with sinking air; rain comes mostly from low-level or terrain effects",
+        "5880 m 線の内側:亜熱帯高気圧の支配下で下降気流。雨は主に下層や地形によるもの"],
     "槽前吹偏南風、氣流上升,槽線越近越容易下雨": ["Southerly flow ahead of the trough with rising air; rain grows likelier as the trough nears", "谷の前面で南寄りの風、上昇気流。谷が近づくほど雨が降りやすい"],
     "槽前吹偏北風、氣流上升,槽線越近越容易下雨": ["Northerly flow ahead of the trough with rising air; rain grows likelier as the trough nears", "谷の前面で北寄りの風、上昇気流。谷が近づくほど雨が降りやすい"],
     "槽後氣流下沉,天氣轉穩定": ["Sinking air behind the trough; turning settled", "谷の後面で下降気流、天気は安定に向かう"],
+    "槽後氣流下沉,雨多半來自低層或地形": ["Sinking air behind the trough; rain comes mostly from low-level or terrain effects", "谷の後面で下降気流。雨は主に下層や地形によるもの"],
+    "槽線在上空,但不太會下雨": ["Trough overhead, but rain is unlikely", "谷が真上にあるが、雨はほとんど降らない見込み"],
     "槽線在上空,天氣最不穩定的時候": ["Trough overhead: the most unsettled time", "谷が真上にあり、最も不安定な時"],
     "脊線上氣流下沉,天氣穩定": ["Sinking air under the ridge; settled", "尾根の下で下降気流、安定"],
+    "脊線上氣流下沉,雨多半來自低層或地形": ["Sinking air under the ridge; rain comes mostly from low-level or terrain effects", "尾根の下で下降気流。雨は主に下層や地形によるもの"],
     "氣流平直,沒有明顯的槽脊": ["Flat flow, no clear trough or ridge", "流れは平坦で、目立った谷や尾根はない"],
     "高層輻散不明顯,對降雨沒有額外幫助": ["No notable upper divergence; no extra help for rain", "上層の発散は目立たず、雨を後押ししない"],
     "高層輻散,有利下方空氣上升": ["Upper divergence helps air rise below", "上層の発散が下の空気の上昇を助ける"],
@@ -443,11 +450,17 @@ FIXED: dict[str, list[str]] = {
     # 垂直結構檢查的結論(briefing 的 coupling)
     "低層舉升與高層條件配合,水氣也深厚,有利較大範圍的降雨。": ["Low-level lifting and upper-level support work together, and moisture is deep: favourable for widespread rain.", "下層の持ち上げと上層の条件がかみ合い、水蒸気も厚い。広い範囲の雨になりやすい。"],
     "低層舉升與高層條件配合,但中層偏乾,雨量受限。": ["Low-level lifting and upper-level support work together, but dry mid levels limit the rain.", "下層の持ち上げと上層の条件はかみ合うが、中層が乾いており雨量は限られる。"],
+    "低層舉升與高層條件配合,但中層偏乾,不太會下雨。": ["Low-level lifting and upper-level support work together, but the mid levels are dry, so rain is unlikely.", "下層の持ち上げと上層の条件はかみ合うが、中層が乾いており、雨はほとんど降らない見込み。"],
+    "低層舉升與高層條件配合,但系集的降雨機率低,以系集為準。": ["Low-level lifting and upper-level support work together, but the ensemble rain chance is low, so go with the ensemble.", "下層の持ち上げと上層の条件はかみ合うが、アンサンブルの降水確率は低い。アンサンブルを優先。"],
     "低層舉升與高層條件配合。": ["Low-level lifting and upper-level support work together.", "下層の持ち上げと上層の条件がかみ合っている。"],
     "只有低層的弱舉升、高層不配合,不足以造成降雨,天氣穩定。": ["Only weak low-level lifting without upper support: not enough for rain, settled.", "下層の弱い持ち上げのみで上層が伴わず、雨にはならない。安定。"],
     "低層有舉升、高層不配合,降雨以淺層或地形性為主,集中在迎風面。": ["Low-level lifting without upper support: mostly shallow or terrain-driven rain on windward slopes.", "下層の持ち上げはあるが上層が伴わず、浅い雨や地形性の雨が中心で、風上側に集中。"],
     "高層有利上升,但低層缺少舉升機制,水氣也不足。": ["Upper levels favour rising air, but nothing lifts the low levels and moisture is short.", "上層は上昇に有利だが、下層に持ち上げる仕組みがなく、水蒸気も不足。"],
     "高層有利上升,但低層缺少舉升機制,降雨零星。": ["Upper levels favour rising air, but nothing lifts the low levels: only scattered rain.", "上層は上昇に有利だが、下層に持ち上げる仕組みがなく、雨は散発的。"],
+    "高層有利上升,但低層缺少舉升機制,不太會下雨。": ["Upper levels favour rising air, but nothing lifts the low levels, so rain is unlikely.", "上層は上昇に有利だが、下層に持ち上げる仕組みがなく、雨はほとんど降らない見込み。"],
+    "高層有利上升,低層看不出明顯的舉升,雨多半來自高層的上升氣流或地形。": [
+        "Upper levels favour rising air, with no clear low-level lifting; rain comes mostly from the upper-level ascent or terrain.",
+        "上層は上昇に有利だが、下層に目立った持ち上げは見られない。雨は主に上層の上昇気流や地形によるもの。"],
     "高低層都沒有明顯的上升機制,天氣穩定。": ["No clear lifting at any level; settled.", "上層・下層とも目立った上昇の仕組みがなく、安定。"],
     "高低層都沒有明顯的上升機制,會下的話多半是低層或地形造成的雨。": [
         "No clear lifting at any level; any rain would come mainly from low-level or terrain effects.",
@@ -593,13 +606,17 @@ FIXED: dict[str, list[str]] = {
         "No notable rain system anywhere this week; settled weather.",
         "今週は各地とも目立った雨のシステムはなく、安定した天気です。",
     ],
+    "這一週各地都沒有明顯的降雨系統,降雨機率都不到五成。": [
+        "No notable rain system anywhere this week; rain chances stay below 50%.",
+        "今週は各地とも目立った雨のシステムはなく、降水確率はどこも50%未満です。",
+    ],
 }
 
 # 上面(與 i18n.EXACT)的這些句子,會下雪的地點把「雨」換成雪、降水再用:開頭相符的都補上雪的版本(見 precip.expand)
 VARIES = (
     "降雨機率", "雨量 mm", "各時段降雨機率", "每日雨量的", "一天之內:", "直條的上端", "幾乎沒有雨量", "氣溫是所有成員的中位數", "每格依序是", "上圖紅色",
     "信心度由四件事", "這一週沒有", "這一週各地都沒有", "選的地點這一週都沒有", "降雨:有對", "誤差是預報減實際", "沒有明顯降雨", "雲多、降雨",
-    "大雨", "較大雨勢", "低層風強且潮濕", "中層乾燥", "槽前吹", "高層輻散不明顯", "低層舉升與高層", "只有低層的弱舉升", "低層有舉升", "高層有利上升", "高低層都沒有",
+    "大雨", "較大雨勢", "低層風強且潮濕", "中層乾燥", "槽前吹", "在 588 線", "槽後氣流下沉", "槽線在上空", "脊線上氣流下沉", "高層輻散不明顯", "低層舉升與高層", "只有低層的弱舉升", "低層有舉升", "高層有利上升", "高低層都沒有",
 )
 
 # --------------------------------------------------------------------------- #
@@ -680,6 +697,7 @@ SAY: dict[str, list[str]] = {
     "冷暖空氣的交界靠近,有雨,隔天轉涼": ["a front approaches with rain, cooler the next day", "前線が近づいて雨、翌日は涼しく"],
     "冷暖空氣的交界靠近,可能有雨,隔天轉涼": ["a front approaches with a chance of rain, cooler the next day", "前線が近づいて雨の可能性があり、翌日は涼しく"],
     "空氣潮濕,容易下雨": ["moist air, rain likely", "空気が湿っていて雨が降りやすい"],
+    "高壓逐漸增強,但空氣潮濕,有機會下雨": ["high pressure building, but moist air and a chance of rain", "高気圧が強まるが空気が湿っていて、雨の可能性あり"],
     "高壓逐漸增強,天氣轉穩定": ["high pressure building, turning settled", "高気圧が強まり、天気は安定に向かう"],
     "沒有明顯的天氣系統,天氣穩定": ["no clear weather system, settled", "目立った気象システムはなく安定"],
     "沒有明顯的天氣系統,局部有短暫陣雨": ["no clear weather system, local brief showers", "目立った気象システムはなく、局地的に一時雨"],
@@ -816,8 +834,10 @@ TEMPLATES: dict[str, list[str] | dict[str, list[str]]] = {
     "allwet": ["{0}: rain everywhere ({1})", "{0} 各地で雨({1})"],
     "somewet": ["only some areas get rain: {0}", "一部の地域だけ雨:{0}"],
     "restwet": ["On the other days, only some areas get rain: {0}", "そのほかの日は一部の地域だけ雨:{0}"],
-    "drystill": ["; {0} mostly settled", "。{0}はおおむね安定"],
+    "drystill": ["{0} mostly settled", "{0}はおおむね安定"],
+    "lesswet": ["less rain in {0}", "{0}は雨が少なめ"],
     "alldry": ["{0}: settled everywhere", "{0} 各地で安定"],
+    "allbelow": ["{0}: rain chance below 50% everywhere", "{0} 各地で降水確率50%未満"],
     "areaw": ["{0} {1}", "{0} {1}"],
     "area": {"北部": ["the north", "北部"], "中部": ["central Taiwan", "中部"], "南部": ["the south", "南部"],
              "東部": ["the east", "東部"], "離島": ["outlying islands", "離島"]},

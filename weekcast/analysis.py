@@ -23,6 +23,7 @@ _MEMBER = re.compile(r"_member(\d+)$")
 _SINGLE = "系集"
 
 RAIN_MM = 1.0  # 算作「有雨」的日雨量門檻
+SETTLED = 0.3  # 降雨機率低於這個值才可以寫「穩定」,到了這個值就不能寫「不太會下雨」
 MODERATE_MM = 10.0
 HEAVY_MM = 50.0
 # 雪的門檻用積雪的公分數:5 公分走路開車就會受影響,15 公分以上算大雪
@@ -484,15 +485,20 @@ def patterns(ens: Ensemble) -> list[DayPattern]:
     return out
 
 
-def signals(ens: Ensemble, days: int | None = None) -> list[Signal]:
-    """從氣壓與高空場的逐日變化找出值得注意的天氣型態轉變。"""
+def signals(ens: Ensemble, days: int | None = None, pops: dict[str, float] | None = None) -> list[Signal]:
+    """從氣壓與高空場的逐日變化找出值得注意的天氣型態轉變。
+
+    pops 是 {日期: 降雨機率}。高空脊或高空槽來了,天氣不一定跟著變:當天和隔天的降雨機率
+    也看得到變化時,才寫「天氣趨於穩定」「天氣轉不穩定」。沒有 pops 時照高空的判斷寫。
+    """
     table = patterns(ens)[: days or None]
     latitude = ens.meta.get("latitude") or 0.0
     tropical = abs(latitude) < 30
     threshold = deep_low_threshold(latitude)
     d_mslp, d_t850, d_z500 = change_thresholds(latitude)
     out: list[Signal] = []
-    for prev, cur in zip(table, table[1:]):
+    for i, (prev, cur) in enumerate(zip(table, table[1:]), 1):
+        near = [pops[p.day] for p in table[i : i + 2] if pops and p.day in pops]  # 當天與隔天的降雨機率
         if prev.mslp is not None and cur.mslp is not None:
             change = cur.mslp - prev.mslp
             if change <= -d_mslp:
@@ -508,9 +514,11 @@ def signals(ens: Ensemble, days: int | None = None) -> list[Signal]:
         if prev.z500 is not None and cur.z500 is not None:
             change = cur.z500 - prev.z500
             if change <= -d_z500:
-                out.append(Signal(cur.day, "trough", f"500 hPa 高度下降 {abs(change):.0f} m,高空槽接近,天氣轉不穩定", change))
+                turns = ",天氣轉不穩定" if not near or max(near) >= SETTLED else ""
+                out.append(Signal(cur.day, "trough", f"500 hPa 高度下降 {abs(change):.0f} m,高空槽接近{turns}", change))
             elif change >= d_z500:
-                out.append(Signal(cur.day, "ridge", f"500 hPa 高度上升 {change:.0f} m,高空脊建立,天氣趨於穩定", change))
+                turns = ",天氣趨於穩定" if not near or min(near) < SETTLED else ""
+                out.append(Signal(cur.day, "ridge", f"500 hPa 高度上升 {change:.0f} m,高空脊建立{turns}", change))
     for row in table:
         if row.deep_low >= 0.1:
             what = "留意熱帶系統或颱風" if tropical else "留意強低壓"

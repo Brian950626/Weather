@@ -43,7 +43,8 @@ html[lang="en"] .d>b .rel{display:block;width:max-content;margin:1px var(--rel,a
 @media (min-width:761px){html:not([lang="zh-Hant"]) .pcol em{width:auto;font-size:9.5px}
 /* 英文的天氣用語長,寬螢幕的總覽表可以換行,一週七天才放得進同一個畫面;手機本來就要左右滑,維持一行 */
 html[lang="en"] .glance .sk{white-space:normal}}
-@media (min-width:1101px){html[lang="en"] table.days :is(td:nth-child(4),td:nth-child(5)){white-space:normal}}
+/* 英文的逐日表格每一欄都比較寬:縮小間距,寬螢幕才放得下整張表,溫度範圍也不會斷成兩行 */
+@media (min-width:1101px){html[lang="en"] table.days :is(td,th){padding-left:7px;padding-right:7px}}
 .glance .sk,.glance small{text-wrap:balance}
 @media (max-width:760px){.brand{order:-2}#lang{order:-1;margin-left:auto;align-self:center}}
 """
@@ -306,6 +307,7 @@ SYSTEMS: dict[str, list[str]] = {
     "鋒面接近": ["Front approaching", "前線接近"],
     "水氣偏多、有雨": ["Moist, rainy", "水蒸気が多く雨"],
     "高壓脊建立": ["Ridge building", "高気圧の尾根が張り出す"],
+    "高壓脊建立、水氣偏多": ["Ridge building, moist", "高気圧の尾根が張り出し水蒸気多め"],
     "天氣穩定": ["Settled", "安定"],
     "沒有明顯天氣系統,局部短暫雨": ["No clear system, local showers", "目立ったシステムなし、局地的に一時雨"],
 }
@@ -440,12 +442,13 @@ function area(a){return L.t.area[a]||X(a)||null}
 function island(t){if(!t.endsWith('。'))return null;const out=[];
  for(const p of t.slice(0,-1).split('。')){let m,o=null;
   if((m=p.match(/^(.+?) 各地都(有雨或雪|有雨|有雪)\((.+)\)$/))){const s=sys(m[3]);if(s)o=W(m[2],'allwet',DL(m[1]),s)}
-  else if((m=p.match(/^(其餘幾天)?只有部分地區(有雨或雪|有雨|有雪):(.+?)(?:;(.+)大致穩定)?$/))){
+  else if((m=p.match(/^(其餘幾天)?只有部分地區(有雨或雪|有雨|有雪):(.+?)(?:;(.+))?$/))){
    const parts=m[3].split(',').map(x=>{const k=x.match(/^(\S+) (.+)$/),a=k&&area(k[1]);return a?F('areaw',a,DL(k[2])):null});
-   const dry=m[4]?m[4].split('、').map(area):[];
-   if(!parts.includes(null)&&!dry.includes(null)){const x=parts.join(L.t.semi);
-    o=(m[1]?W(m[2],'restwet',x):cap(W(m[2],'somewet',x)))+(m[4]?F('drystill',dry.join(L.t.sep)):'')}}
-  else if((m=p.match(/^(.+?) 各地穩定$/)))o=F('alldry',DL(m[1]));
+   const rest=(m[4]?m[4].split(','):[]).map(x=>{const k=x.match(/^(.+?)(?:大致穩定|(雨雪|雨|雪)比較少)$/),a=k?k[1].split('、').map(area):[null];
+    return a.includes(null)?null:W(k[2]||'',k[2]?'lesswet':'drystill',a.join(L.t.sep))});
+   if(!parts.includes(null)&&!rest.includes(null)){const x=parts.join(L.t.semi);
+    o=(m[1]?W(m[2],'restwet',x):cap(W(m[2],'somewet',x)))+(rest.length?(lang==='en'?'; ':'。')+rest.join(L.t.sep):'')}}
+  else if((m=p.match(new RegExp('^(.+?) 各地(?:穩定|('+WET+')機率都不到五成)$'))))o=W(m[2]||'',m[2]?'allbelow':'alldry',DL(m[1]));
   if(o==null)return null;out.push(o)}
  return out.join(lang==='en'?'. ':'。')+L.t.end}
 const ago=a=>a==='不到 1 小時前'?L.t.lt1h:F('agoh',a.match(/\d+/)[0]);
