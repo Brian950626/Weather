@@ -27,6 +27,7 @@ from .periods import PeriodForecast, by_day
 from .upper import UpperDay
 
 WET, MAYBE, SHOWERY = 0.7, 0.4, 0.2  # 與 analysis.describe_sky 的門檻相同
+SETTLED = 0.3  # 降雨機率低於這個值,才可以寫「天氣穩定」
 
 GLOSSARY = (
     ("高空槽(槽線)", "高空的低壓帶。它靠近時,前方的空氣被迫上升,容易成雲下雨;通過之後轉為下沉,天氣好轉。"),
@@ -45,6 +46,8 @@ GLOSSARY = (
 SYSTEMS = {
     "副熱帶高壓籠罩": "高壓籠罩,天氣穩定、偏暖",
     "高壓脊籠罩": "高壓籠罩,天氣穩定",
+    "副熱帶高壓籠罩、水氣偏多": "高壓籠罩,但空氣潮濕,有機會下雨",
+    "高壓脊籠罩、水氣偏多": "高壓籠罩,但空氣潮濕,有機會下雨",
     "高空槽接近": "高空有低壓帶靠近,天氣轉不穩定",
     "低壓或鋒面接近": "有低壓或冷暖空氣的交界靠近,天氣轉壞",
     "低壓或熱帶系統接近": "有低壓或颱風類的系統靠近",
@@ -66,6 +69,11 @@ SYSTEMS = {
     "天氣穩定": "沒有明顯的天氣系統,天氣穩定",
     "沒有明顯天氣系統,局部短暫雨": "沒有明顯的天氣系統,局部有短暫陣雨",
 }
+# 鋒面或低壓來了不一定會下雨。降雨機率低於左邊的值時,改用右邊的說明
+LESS_RAIN = (
+    (SETTLED, {"鋒面通過": "冷暖空氣的交界通過,但不太會下雨,之後轉涼", "低壓接近": "有低壓靠近,但不太會下雨"}),
+    (WET, {"鋒面通過": "冷暖空氣的交界通過,可能有雨、之後轉涼", "鋒面接近": "冷暖空氣的交界靠近,可能有雨,隔天轉涼"}),
+)
 # 名稱本身寫到雨的,另外有下雪、雨或雪的版本(例如「水氣偏多、有雪」)
 SYSTEMS |= {pt.say(name, form): pt.say(words, form) for name, words in SYSTEMS.items() if "雨" in name for form in (pt.SNOW, pt.MIXED)}
 
@@ -91,22 +99,29 @@ def _label(day: str) -> str:
     return f"{d.month}/{d.day}({'一二三四五六日'[d.weekday()]})"
 
 
-def system_words(headline: str, form: str = pt.RAIN, cold: bool = False) -> str:
-    """把「高空槽接近 → 鋒面通過、東北季風增強」這類標題逐段翻成白話。form、cold 是那段日子下雨還是下雪、冷不冷。"""
+def system_words(headline: str, form: str = pt.RAIN, cold: bool = False, pops: dict[str, float] | None = None) -> str:
+    """把「高空槽接近 → 鋒面通過、東北季風增強」這類標題逐段翻成白話。
+
+    form、cold 是那段日子下雨還是下雪、冷不冷;pops 是 {系統名稱: 那個系統的日子裡最高的降雨機率}。
+    """
     # 名稱裡已經寫明雨或雪的(例如「水氣偏多、有雪」)照名稱,不跟著 form
-    say = lambda name: pt.say(SYSTEMS.get(name, name), pt.RAIN if "雨" in name or "雪" in name else form, cold)
+    def say(name: str, pop: float) -> str:
+        text = next((table[name] for limit, table in LESS_RAIN if pop < limit and name in table), SYSTEMS.get(name, name))
+        return pt.say(text, pt.RAIN if "雨" in name or "雪" in name else form, cold)
+
     steps = []
     for step in headline.split("→"):
+        pop = (pops or {}).get(step.strip(), 1.0)
         parts, words = [p.strip() for p in step.split("、")], []
         i = 0
         while i < len(parts):
             # 「東北季風減弱、回暖」這類名稱本身含頓號,先試兩段合起來
             pair = "、".join(parts[i:i + 2])
             if i + 1 < len(parts) and pair in SYSTEMS:
-                words.append(say(pair))
+                words.append(say(pair, pop))
                 i += 2
             else:
-                words.append(say(parts[i]))
+                words.append(say(parts[i], pop))
                 i += 1
         steps.append(";".join(words))
     return ",接著".join(steps)

@@ -286,6 +286,8 @@ EXACT: dict[str, list[str]] = {
 SYSTEMS: dict[str, list[str]] = {
     "副熱帶高壓籠罩": ["Subtropical high", "亜熱帯高気圧に覆われる"],
     "高壓脊籠罩": ["Upper ridge", "高気圧の尾根に覆われる"],
+    "副熱帶高壓籠罩、水氣偏多": ["Subtropical high, moist", "亜熱帯高気圧に覆われ水蒸気多め"],
+    "高壓脊籠罩、水氣偏多": ["Upper ridge, moist", "高気圧の尾根に覆われ水蒸気多め"],
     "高空槽接近": ["Upper trough approaching", "上空の気圧の谷が接近"],
     "低壓或鋒面接近": ["Low or front approaching", "低気圧・前線が接近"],
     "低壓或熱帶系統接近": ["Low or tropical system approaching", "低気圧・熱帯擾乱が接近"],

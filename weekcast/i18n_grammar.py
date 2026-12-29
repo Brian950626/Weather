@@ -213,6 +213,7 @@ G["verdict"] = [
      "水蒸気は下層のみで中層は乾燥、降っても低い雲からの浅い雨で量は限られる"),
     ("有舉升但水氣不足,以雲量增加為主", "lift is present but moisture is lacking, so mainly more cloud", "上昇の条件はあるが水蒸気が足りず、主に雲が増える程度"),
     ("高空不利上升、水氣不足,天氣穩定", "the upper levels suppress ascent and moisture is lacking: stable weather", "上空は上昇に不利で水蒸気も足りず、天気は安定"),
+    ("高空不利上升、水氣不足", "the upper levels suppress ascent and moisture is lacking", "上空は上昇に不利で水蒸気も足りない"),
     ("舉升與深厚水氣俱備,有利系統性降雨[{t=g:thunder}]", "lift and deep moisture are both present, favouring organised rain[{t}]",
      "上昇の条件と深い水蒸気がそろい、まとまった雨になりやすい[{t}]"),
     ("有舉升條件、水氣{m=g:moist},有降雨機會[{t=g:thunder}]", "lift is present with {m} moisture, so rain is possible[{t}]",
@@ -223,6 +224,7 @@ G["verdict"] = [
     ("水氣充足但高空不利上升,降雨不易發展", "there is plenty of moisture, but the upper levels suppress ascent, so rain struggles to develop",
      "水蒸気は十分だが上空が上昇に不利で、雨は発達しにくい"),
     ("高空不利上升運動,天氣穩定", "the upper levels suppress rising motion: stable weather", "上空は上昇運動に不利で、天気は安定"),
+    ("高空不利上升運動", "the upper levels suppress rising motion", "上空は上昇運動に不利"),
     ("舉升與抑制因素並存、互相抵銷", "lifting and suppressing factors coexist and cancel out", "上昇を促す要因と抑える要因が併存し、打ち消し合う"),
     ("高空沒有明顯的舉升或下沉", "no clear lift or subsidence aloft", "上空に目立った上昇も下降もない"),
 ]

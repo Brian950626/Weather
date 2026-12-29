@@ -277,9 +277,12 @@ def upper_impact(rows: list[UpperDay], forecast: list[DayForecast], southern: bo
     for row in rows:
         fc = surface.get(row.day)
         reasons = row.lift + row.sink
-        text = row.verdict + (f"({'、'.join(reasons)})" if reasons else "")
+        verdict = row.verdict
+        if fc and fc.pop >= plain.SETTLED:  # 地面可能會下的日子,只說高空的狀況
+            verdict = verdict.removesuffix(",天氣穩定")
+        text = verdict + (f"({'、'.join(reasons)})" if reasons else "")
         if fc:
-            rainy, dry = fc.pop >= 0.6, fc.pop < 0.3
+            rainy, dry = fc.pop >= 0.6, fc.pop < plain.SETTLED
             if row.outlook in ("wet", "showery") and dry:
                 text += f";但系集降雨機率只有 {fc.pop:.0%},留意之後上修"
             elif row.outlook == "wet" and not rainy:
